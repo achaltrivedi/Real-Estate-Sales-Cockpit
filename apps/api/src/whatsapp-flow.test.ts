@@ -3,7 +3,7 @@ import { CreateLeadResponse, Lead, LeadsResponse } from '@gsc/contracts';
 import { loadSeed, seedDatabase, type DbHandle } from '@gsc/db';
 import { createTestDb, resetLeadData } from '@gsc/db/testing';
 import { MockChannel, type OutboundMessage } from '@gsc/messaging';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from './config';
 import { JobScheduler, MemoryJobStore, PostgresJobStore, type JobStore } from './scheduler';
 import { buildDeps, buildServer } from './server';
@@ -27,6 +27,12 @@ class FlakyChannel extends MockChannel {
 }
 
 let pg: DbHandle | undefined;
+// Boot the in-process Postgres once per file, outside any test's 5s budget: under a parallel
+// `pnpm test` several PGlite instances start at once and a cold boot can take >5s.
+beforeAll(async () => {
+  pg = await createTestDb();
+  await seedDatabase(pg.db, loadSeed());
+}, 60_000);
 afterAll(() => pg?.close());
 
 const drivers: [string, () => Promise<{ store: Store; jobs: JobStore }>][] = [
@@ -34,12 +40,8 @@ const drivers: [string, () => Promise<{ store: Store; jobs: JobStore }>][] = [
   [
     'postgres',
     async () => {
-      if (!pg) {
-        pg = await createTestDb();
-        await seedDatabase(pg.db, loadSeed());
-      }
-      await resetLeadData(pg.db);
-      return { store: new PostgresStore(pg.db), jobs: new PostgresJobStore(pg.db) };
+      await resetLeadData(pg!.db);
+      return { store: new PostgresStore(pg!.db), jobs: new PostgresJobStore(pg!.db) };
     },
   ],
 ];

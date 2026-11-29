@@ -10,4 +10,4 @@ export { migrateDb, migrationsFolder } from './migrate';
 export { seedDatabase } from './seed-runner';
 export { loadSeed } from './seed-loader';
 // Query helpers re-exported so consumers share this package's drizzle-orm instance.
-export { and, asc, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+export { and, asc, desc, eq, gte, inArray, lt, lte, or, sql } from 'drizzle-orm';

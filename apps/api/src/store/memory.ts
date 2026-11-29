@@ -1,5 +1,5 @@
-import type { Conversation, Lead, SeedFile, Viewing } from '@gsc/contracts';
-import type { LeadFilter, Store } from './store';
+import type { Conversation, Lead, LeadNote, SeedFile, Viewing } from '@gsc/contracts';
+import type { LeadFilter, Store, ViewingFilter } from './store';
 
 const copy = <T>(v: T): T => structuredClone(v);
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -12,6 +12,7 @@ export class MemoryStore implements Store {
   private leads = new Map<string, Lead>();
   private conversations = new Map<string, Conversation>();
   private viewings = new Map<string, Viewing>();
+  private notes = new Map<string, LeadNote>();
 
   constructor(private seed: SeedFile) {}
 
@@ -80,7 +81,11 @@ export class MemoryStore implements Store {
     return copy(
       [...this.leads.values()]
         .filter(
-          (l) => (!f.stage || l.stage === f.stage) && (!f.projectId || l.projectId === f.projectId),
+          (l) =>
+            (!f.stage || l.stage === f.stage) &&
+            (!f.projectId || l.projectId === f.projectId) &&
+            (!f.assignedToId || l.assignedToId === f.assignedToId) &&
+            (!f.source || l.source === f.source),
         )
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || (a.id < b.id ? 1 : -1)),
     );
@@ -103,6 +108,44 @@ export class MemoryStore implements Store {
 
   async insertViewing(v: Viewing) {
     this.viewings.set(v.id, copy(v));
+  }
+  async getViewing(id: string) {
+    const v = this.viewings.get(id);
+    return v ? copy(v) : null;
+  }
+  async updateViewing(id: string, patch: Parameters<Store['updateViewing']>[1]) {
+    const cur = this.viewings.get(id);
+    if (!cur) return null;
+    const { status, startsAt, salespersonId } = patch;
+    const next: Viewing = { ...cur, ...defined({ status, startsAt, salespersonId }) };
+    this.viewings.set(id, next);
+    return copy(next);
+  }
+  async listViewings(f: ViewingFilter) {
+    const t = (iso: string) => Date.parse(iso);
+    return copy(
+      [...this.viewings.values()]
+        .filter(
+          (v) =>
+            (!f.salespersonId || v.salespersonId === f.salespersonId) &&
+            (!f.status || v.status === f.status) &&
+            (!f.leadId || v.leadId === f.leadId) &&
+            (!f.from || t(v.startsAt) >= t(f.from)) &&
+            (!f.to || t(v.startsAt) < t(f.to)),
+        )
+        .sort((a, b) => t(a.startsAt) - t(b.startsAt) || byId(a, b)),
+    );
+  }
+
+  async insertNote(note: LeadNote) {
+    this.notes.set(note.id, copy(note));
+  }
+  async listNotes(leadId: string) {
+    return copy(
+      [...this.notes.values()]
+        .filter((n) => n.leadId === leadId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || (a.id < b.id ? 1 : -1)),
+    );
   }
 
   async ping() {}

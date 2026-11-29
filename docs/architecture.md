@@ -49,6 +49,7 @@
 - **Errors**: every non-2xx body is the contract's `ApiError`: `{ error, details? }`. 400 = validation (`details` = Zod issues) or malformed JSON, 404 = unknown resource/route, 409 = illegal stage move, 413 = body > 256 KB, 500 = `{ error: 'Internal server error', details: { requestId } }` (internals are only in the log).
 - **Request ids**: each response carries `x-request-id` (an incoming sane value is reused, otherwise a UUID). It is on every log line for that request.
 - **Logging**: one JSON line per request (method, url, status, ms). Request/response bodies are never logged (PII). `LOG_LEVEL` controls verbosity.
+- **Staff auth**: endpoints marked `auth: 'staff'` in the contract registry (leads, funnel, notes, viewings, agent replies, `/events/stream`) need `Authorization: Bearer <STAFF_API_TOKEN>` when the token is set (required in production). Widget endpoints stay public.
 - **CORS**: `CORS_ORIGINS` allow-list (methods GET/POST/PATCH). Unset = open in development, closed in production.
 - **Config**: env is validated once at startup (`apps/api/src/config.ts`); a bad value fails fast with a readable message.
 - **Stores**: `DATA_DRIVER=memory|postgres`. Both implementations pass the same contract suite (`apps/api/src/store/store.contract.ts`).
@@ -61,3 +62,11 @@
 - **LLM**: `LlmProvider` = `MockLlm` (rules, default) or `OpenAiLlm` (strict JSON schema). Quick replies never call the LLM; failures fall back to the rules.
 - **Follow-ups** (ADR 0002): `JobScheduler` over a `jobs` table (Postgres) or memory. Reminders 1h/24h/72h after the buyer's last message, cancelled by any reply, qualification, handoff or opt-out, deferred out of quiet hours. Inside WhatsApp's 24h window a reminder is free text with the next question's buttons; outside it an approved template (`follow_up_1..3`).
 - **Routing**: available → speaks the lead's language → handles the unit type → fewest active leads → id. Sticky once assigned; nobody available = unassigned (visible to the manager).
+
+## Sales view (Phase 3)
+
+- **Dashboard** (`apps/dashboard`, Next.js App Router): server components fetch through the typed contract client with the staff token; mutations are server actions; the browser never sees the token. Sign-in is one team password (`DASHBOARD_PASSWORD`) → signed, expiring cookie checked in middleware.
+- **Live updates**: every successful store write is published on an in-process `LiveFeed` (`observeStore` wraps the store, so widget, WhatsApp, scheduler and dashboard writes are all covered). `GET /events/stream` (SSE, staff only) sends thin events (`{type, id, at}`); the dashboard proxies it at `/api/stream` and re-renders the current page. Falls back to polling while disconnected. One API instance is assumed; several would need Postgres LISTEN/NOTIFY behind `LiveFeed`.
+- **Human takeover**: `POST /conversations/:id/agent-messages` sets the conversation to `human` (bot quiet, follow-ups cancelled), assigns the lead to the writer if unowned, and delivers over WhatsApp when the buyer is there (409 outside the 24h window or after opt-out) or into the widget conversation. `PATCH /conversations/:id` hands back to the bot (nurture resumes if still useful) or closes.
+- **Site visits**: `PATCH /viewings/:id` moves the lead: done → `viewed`; last booked visit no-show / cancelled → back to `qualified`; re-booked → `viewing_booked`.
+- **Agent view**: "Viewing as" (a cookie) filters leads (`GET /leads?assignedToId=`) and visits (`GET /viewings?salespersonId=`) and is the author of replies and notes. It is a convenience, not per-agent security: everyone signs in with the team password.

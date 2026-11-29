@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from './config';
 
+const TOKEN = 'x'.repeat(32);
+
 describe('loadConfig', () => {
   it('defaults to the offline demo: memory store, port 4000, open CORS in development', () => {
     expect(loadConfig({})).toMatchObject({
@@ -20,14 +22,25 @@ describe('loadConfig', () => {
 
   it('is silent under test and closed by default in production', () => {
     expect(loadConfig({ NODE_ENV: 'test' }).logLevel).toBe('silent');
-    expect(loadConfig({ NODE_ENV: 'production' }).corsOrigins).toEqual([]);
+    expect(loadConfig({ NODE_ENV: 'production', STAFF_API_TOKEN: TOKEN }).corsOrigins).toEqual([]);
+  });
+
+  it('requires a long STAFF_API_TOKEN in production only', () => {
+    expect(loadConfig({}).staffApiToken).toBeUndefined();
+    expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/STAFF_API_TOKEN is required/);
+    expect(() => loadConfig({ STAFF_API_TOKEN: 'short' })).toThrow(/STAFF_API_TOKEN/);
+    expect(loadConfig({ NODE_ENV: 'production', STAFF_API_TOKEN: TOKEN }).staffApiToken).toBe(
+      TOKEN,
+    );
   });
 
   it('parses a CORS allow-list (trailing slashes trimmed) and "*"', () => {
     expect(
       loadConfig({ CORS_ORIGINS: 'http://localhost:3000/, https://demo.example.test' }).corsOrigins,
     ).toEqual(['http://localhost:3000', 'https://demo.example.test']);
-    expect(loadConfig({ NODE_ENV: 'production', CORS_ORIGINS: '*' }).corsOrigins).toBe(true);
+    expect(
+      loadConfig({ NODE_ENV: 'production', CORS_ORIGINS: '*', STAFF_API_TOKEN: TOKEN }).corsOrigins,
+    ).toBe(true);
   });
 
   it('fails fast with a readable message', () => {

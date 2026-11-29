@@ -28,6 +28,7 @@ export function route<N extends EndpointName>(
   app.route({
     method: def.method,
     url: def.path,
+    config: 'auth' in def ? { auth: def.auth } : {},
     handler: async (req, reply) => {
       const body = 'body' in def ? (def.body as z.ZodTypeAny).parse(req.body) : undefined;
       const query = 'query' in def ? (def.query as z.ZodTypeAny).parse(req.query) : undefined;

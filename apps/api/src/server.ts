@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
 import cors from '@fastify/cors';
-import { EVENTS } from '@gsc/contracts';
+import { EVENTS, LIVE_STREAM_PATH, type LiveEvent } from '@gsc/contracts';
 import { createCrm } from '@gsc/crm';
 import { createDb, loadSeed } from '@gsc/db';
 import { createChannel, verifyWhatsAppSignature } from '@gsc/messaging';
@@ -10,7 +11,9 @@ import { loadConfig, type Config } from './config';
 import { HttpError } from './domain/errors';
 import { EventBus } from './domain/events';
 import { createLeadService, type Deps, type Logger } from './domain/lead-service';
+import { LiveFeed, observeStore } from './domain/live';
 import { funnel } from './domain/metrics';
+import { registerStaffAuth } from './http/auth';
 import { registerErrorHandling } from './http/errors';
 import { route } from './http/route';
 import { JobScheduler, MemoryJobStore, PostgresJobStore, type JobStore } from './scheduler';
@@ -81,7 +84,7 @@ export function buildDeps(
 const REQUEST_ID = /^[\w.-]{1,64}$/;
 
 export async function buildServer(
-  deps: AppDeps = buildDeps(),
+  baseDeps: AppDeps = buildDeps(),
   config: Config = loadConfig(),
   /** Test hook: a fake clock for timestamps / the WhatsApp 24h window. */
   opts: { now?: () => Date } = {},
@@ -106,9 +109,13 @@ export async function buildServer(
       return typeof h === 'string' && REQUEST_ID.test(h) ? h : randomUUID();
     },
   });
-  deps.useLogger?.(app.log);
+  baseDeps.useLogger?.(app.log);
+  // Every successful write is announced on the live feed (dashboard auto-refresh).
+  const live = new LiveFeed(opts.now);
+  const deps: AppDeps = { ...baseDeps, store: observeStore(baseDeps.store, live) };
 
   registerErrorHandling(app);
+  registerStaffAuth(app, config.staffApiToken);
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-request-id', req.id);
   });
@@ -132,7 +139,7 @@ export async function buildServer(
   await app.register(cors, {
     origin: config.corsOrigins,
     methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['content-type', 'x-request-id'],
+    allowedHeaders: ['content-type', 'x-request-id', 'authorization'],
     exposedHeaders: ['x-request-id'],
     maxAge: 600,
   });
@@ -170,6 +177,9 @@ export async function buildServer(
   }));
   route(app, 'createLead', async ({ body }) => leads.createLead(body));
   route(app, 'listLeads', async ({ query }) => ({ leads: await deps.store.listLeads(query) }));
+  route(app, 'getLead', async ({ params }) => leads.getLeadDetail(params.id!));
+  route(app, 'addLeadNote', async ({ params, body }) => leads.addNote(params.id!, body));
+  route(app, 'listSalespeople', async () => ({ salespeople: await deps.store.listSalespeople() }));
   route(app, 'patchLead', async ({ params, body }) => leads.patchLead(params.id!, body));
   route(app, 'getConversation', async ({ params }) => {
     const c = await deps.store.getConversation(params.id!);
@@ -180,12 +190,55 @@ export async function buildServer(
     leads.sendMessage(params.id!, body.text, body.quickReplyId),
   );
   route(app, 'requestHandoff', async ({ params }) => leads.handoff(params.id!));
+  route(app, 'sendAgentMessage', async ({ params, body }) => leads.agentMessage(params.id!, body));
+  route(app, 'patchConversation', async ({ params, body }) =>
+    leads.setConversationStatus(params.id!, body.status),
+  );
   route(app, 'createViewing', async ({ body }) => leads.bookViewing(body));
+  route(app, 'listViewings', async ({ query }) => ({
+    viewings: await deps.store.listViewings(query),
+  }));
+  route(app, 'patchViewing', async ({ params, body }) => leads.patchViewing(params.id!, body));
   route(app, 'getFunnel', async () => funnel(await deps.store.listLeads({})));
 
+  liveStream(app, live);
   await app.register(async (scope) => whatsappWebhook(scope, deps, config, leads));
 
   return app;
+}
+
+/**
+ * `GET /events/stream`: server-sent events for the dashboard (staff only). Each event only says
+ * what changed; the dashboard refetches through the typed endpoints. A comment line every 25s keeps
+ * proxies (Render, Vercel) from closing an idle stream.
+ */
+function liveStream(app: FastifyInstance, live: LiveFeed) {
+  const open = new Set<ServerResponse>();
+  app.get(LIVE_STREAM_PATH, { config: { auth: 'staff' } }, (req, reply) => {
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+      'x-request-id': req.id,
+    });
+    res.write('retry: 5000\n\n');
+    const send = (e: LiveEvent) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+    const unsubscribe = live.subscribe(send);
+    const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+    open.add(res);
+    req.raw.on('close', () => {
+      unsubscribe();
+      clearInterval(ping);
+      open.delete(res);
+    });
+  });
+  // Open streams never go idle, so end them or app.close() would wait forever.
+  app.addHook('preClose', async () => {
+    for (const res of open) res.end();
+  });
 }
 
 /**

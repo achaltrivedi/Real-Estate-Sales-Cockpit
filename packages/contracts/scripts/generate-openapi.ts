@@ -10,6 +10,11 @@ extendZodWithOpenApi(z);
 const { endpoints } = await import('../src/api');
 
 const registry = new OpenAPIRegistry();
+const staffAuth = registry.registerComponent('securitySchemes', 'staffToken', {
+  type: 'http',
+  scheme: 'bearer',
+  description: 'STAFF_API_TOKEN (sales team endpoints; enforced when the env var is set)',
+});
 for (const [name, e] of Object.entries(endpoints)) {
   const params = [...e.path.matchAll(/:(\w+)/g)].map((m) => m[1]!);
   registry.registerPath({
@@ -17,6 +22,7 @@ for (const [name, e] of Object.entries(endpoints)) {
     method: e.method.toLowerCase() as 'get' | 'post' | 'patch',
     path: e.path.replace(/:(\w+)/g, '{$1}'),
     summary: e.summary,
+    security: 'auth' in e && e.auth === 'staff' ? [{ [staffAuth.name]: [] }] : undefined,
     request: {
       params: params.length
         ? z.object(Object.fromEntries(params.map((p) => [p, z.string()])))

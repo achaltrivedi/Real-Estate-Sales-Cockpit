@@ -27,6 +27,8 @@ const Env = z.object({
   QUIET_HOURS: opt(z.string()),
   TIMEZONE: opt(z.string()),
   SCHEDULER_POLL_SECONDS: opt(z.coerce.number().int().min(1).max(3600)),
+  /** Shared secret for the sales-team endpoints (dashboard). Required in production: they expose lead PII. */
+  STAFF_API_TOKEN: opt(z.string().min(24, 'use at least 24 characters (openssl rand -hex 24)')),
 });
 
 export interface Config {
@@ -46,6 +48,8 @@ export interface Config {
   quietHours: string;
   timeZone: string;
   schedulerPollMs: number;
+  /** undefined = staff endpoints are open (local dev only; refused in production). */
+  staffApiToken: string | undefined;
 }
 
 export class ConfigError extends Error {}
@@ -70,6 +74,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     corsOrigins = e.CORS_ORIGINS.split(',')
       .map((o) => o.trim().replace(/\/$/, ''))
       .filter(Boolean);
+
+  if (nodeEnv === 'production' && !e.STAFF_API_TOKEN)
+    throw new ConfigError(
+      'STAFF_API_TOKEN is required in production (the dashboard endpoints expose lead data)',
+    );
 
   const quietHours = e.QUIET_HOURS ?? '22:00-08:00';
   const timeZone = e.TIMEZONE ?? 'Asia/Dubai';
@@ -100,5 +109,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     quietHours,
     timeZone,
     schedulerPollMs: (e.SCHEDULER_POLL_SECONDS ?? 15) * 1000,
+    staffApiToken: e.STAFF_API_TOKEN,
   };
 }

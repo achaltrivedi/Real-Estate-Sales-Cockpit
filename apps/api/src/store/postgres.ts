@@ -3,19 +3,22 @@ import {
   Project,
   type Conversation,
   type Lead,
+  type LeadNote,
   type Message,
   type Salesperson,
   type Unit,
   type UnitsQuery,
   type Viewing,
 } from '@gsc/contracts';
-import { and, asc, desc, eq, gte, lte, schema, sql, type Db } from '@gsc/db';
-import type { LeadFilter, Store } from './store';
+import { and, asc, desc, eq, gte, lt, lte, schema, sql, type Db } from '@gsc/db';
+import type { LeadFilter, Store, ViewingFilter } from './store';
 
 type LeadRow = typeof schema.leads.$inferSelect;
 type LeadInsert = typeof schema.leads.$inferInsert;
 type UnitRow = typeof schema.units.$inferSelect;
 type MessageRow = typeof schema.messages.$inferSelect;
+type ViewingRow = typeof schema.viewings.$inferSelect;
+type NoteRow = typeof schema.leadNotes.$inferSelect;
 
 // ---------- row <-> contract mapping (nullable columns become absent optional fields) ----------
 const iso = (d: Date) => d.toISOString();
@@ -102,7 +105,27 @@ function rowToMessage(r: MessageRow): Message {
     createdAt: iso(r.createdAt),
   };
   if (r.quickReplies !== null) m.quickReplies = r.quickReplies as Message['quickReplies'];
+  if (r.authorId !== null) m.authorId = r.authorId;
   return m;
+}
+
+function rowToViewing(r: ViewingRow): Viewing {
+  const v: Viewing = {
+    id: r.id,
+    leadId: r.leadId,
+    startsAt: iso(r.startsAt),
+    mode: r.mode as Viewing['mode'],
+    status: r.status as Viewing['status'],
+  };
+  if (r.unitId !== null) v.unitId = r.unitId;
+  if (r.salespersonId !== null) v.salespersonId = r.salespersonId;
+  return v;
+}
+
+function rowToNote(r: NoteRow): LeadNote {
+  const n: LeadNote = { id: r.id, leadId: r.leadId, text: r.text, createdAt: iso(r.createdAt) };
+  if (r.authorId !== null) n.authorId = r.authorId;
+  return n;
 }
 
 const messageToRow = (m: Message) => ({
@@ -112,6 +135,7 @@ const messageToRow = (m: Message) => ({
   channel: m.channel,
   text: m.text,
   quickReplies: m.quickReplies ?? null,
+  authorId: m.authorId ?? null,
   createdAt: new Date(m.createdAt),
 });
 
@@ -218,6 +242,8 @@ export class PostgresStore implements Store {
         and(
           f.stage ? eq(l.stage, f.stage) : undefined,
           f.projectId ? eq(l.projectId, f.projectId) : undefined,
+          f.assignedToId ? eq(l.assignedToId, f.assignedToId) : undefined,
+          f.source ? eq(l.source, f.source) : undefined,
         ),
       )
       .orderBy(desc(l.createdAt), desc(l.id));
@@ -277,6 +303,63 @@ export class PostgresStore implements Store {
       mode: v.mode,
       status: v.status,
     });
+  }
+
+  async getViewing(id: string) {
+    const [r] = await this.db.select().from(schema.viewings).where(eq(schema.viewings.id, id));
+    return r ? rowToViewing(r) : null;
+  }
+
+  async updateViewing(id: string, patch: Parameters<Store['updateViewing']>[1]) {
+    const set: Partial<typeof schema.viewings.$inferInsert> = {};
+    if (patch.status !== undefined) set.status = patch.status;
+    if (patch.startsAt !== undefined) set.startsAt = new Date(patch.startsAt);
+    if (patch.salespersonId !== undefined) set.salespersonId = patch.salespersonId;
+    if (!Object.keys(set).length) return this.getViewing(id);
+    const [r] = await this.db
+      .update(schema.viewings)
+      .set(set)
+      .where(eq(schema.viewings.id, id))
+      .returning();
+    return r ? rowToViewing(r) : null;
+  }
+
+  async listViewings(f: ViewingFilter) {
+    const v = schema.viewings;
+    const rows = await this.db
+      .select()
+      .from(v)
+      .where(
+        and(
+          f.salespersonId ? eq(v.salespersonId, f.salespersonId) : undefined,
+          f.status ? eq(v.status, f.status) : undefined,
+          f.leadId ? eq(v.leadId, f.leadId) : undefined,
+          f.from ? gte(v.startsAt, new Date(f.from)) : undefined,
+          f.to ? lt(v.startsAt, new Date(f.to)) : undefined,
+        ),
+      )
+      .orderBy(asc(v.startsAt), asc(v.id));
+    return rows.map(rowToViewing);
+  }
+
+  async insertNote(note: LeadNote) {
+    await this.db.insert(schema.leadNotes).values({
+      id: note.id,
+      leadId: note.leadId,
+      authorId: note.authorId ?? null,
+      text: note.text,
+      createdAt: new Date(note.createdAt),
+    });
+  }
+
+  async listNotes(leadId: string) {
+    const n = schema.leadNotes;
+    const rows = await this.db
+      .select()
+      .from(n)
+      .where(eq(n.leadId, leadId))
+      .orderBy(desc(n.createdAt), desc(n.id));
+    return rows.map(rowToNote);
   }
 
   async ping() {

@@ -39,6 +39,12 @@ Follow-up reminders use the same database (ADR 0002), so no Redis is needed anyw
 - Try the WhatsApp flow locally without Meta: POST a Cloud-API-shaped body to `/webhooks/whatsapp` (see `apps/api/src/whatsapp-flow.test.ts`); replies land in the mock outbox and the conversation.
 - `FOLLOW_UP_DELAYS=1m,3m` makes reminders visible during a live demo.
 
+### Sales dashboard (:3001)
+
+Overview (median first-response time, funnel, lead list with stage changes), lead page (conversation with **Take over / Hand back**, agent replies over WhatsApp or the widget, qualification, site visits, internal notes) and a site-visit list with done / no-show. **Viewing as** picks a salesperson: their leads and visits by default, and replies and notes carry their name. English / العربية toggle (RTL). Updates live over SSE.
+
+Sign-in: set `DASHBOARD_PASSWORD` (one team password) and `STAFF_API_TOKEN` (24+ random chars, shared by the API and the dashboard server; required when `NODE_ENV=production`). Both unset = open, for local dev. The dashboard reads them from the root `.env`.
+
 | Command | What |
 |---|---|
 | `pnpm dev:a` | web + api (Dev A loop) |
