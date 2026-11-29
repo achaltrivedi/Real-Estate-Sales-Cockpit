@@ -45,14 +45,27 @@ export function formatRelative(iso: string, l: Locale, nowMs = Date.now()): stri
   return rtf.format(Math.round(s / 86_400), 'day');
 }
 
+/**
+ * 2500000 → "2.5M" / "2.5 مليون". Hand-rolled: Intl's compact notation differs between ICU builds
+ * (Windows "1M", Linux "1m"), and a budget column must look the same everywhere.
+ */
+function compact(n: number, l: Locale): string {
+  const [div, unit] =
+    n >= 1_000_000
+      ? [1_000_000, l === 'ar' ? ' مليون' : 'M']
+      : n >= 1_000
+        ? [1_000, l === 'ar' ? ' ألف' : 'K']
+        : [1, ''];
+  return `${new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(n / div)}${unit}`;
+}
+
 /** "AED 1M – 2.5M": compact budgets read faster in a table than full figures. */
 export function formatBudget(min: number | undefined, max: number | undefined, l: Locale) {
   if (max === undefined) return undefined;
-  const f = new Intl.NumberFormat(tag(l), { notation: 'compact', maximumFractionDigits: 1 });
   const aed = l === 'ar' ? 'د.إ' : 'AED';
   return min !== undefined && min !== max
-    ? `${aed} ${f.format(min)} – ${f.format(max)}`
-    : `${aed} ${f.format(max)}`;
+    ? `${aed} ${compact(min, l)} – ${compact(max, l)}`
+    : `${aed} ${compact(max, l)}`;
 }
 
 export const formatPercent = (ratio: number, l: Locale) =>

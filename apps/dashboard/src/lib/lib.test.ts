@@ -60,7 +60,9 @@ describe('format', () => {
   it('formats budgets compactly in both languages', () => {
     expect(formatBudget(1_000_000, 2_500_000, 'en')).toBe('AED 1M – 2.5M');
     expect(formatBudget(undefined, undefined, 'en')).toBeUndefined();
-    expect(formatBudget(undefined, 5_000_000, 'ar')).toMatch(/^د\.إ /);
+    expect(formatBudget(undefined, 5_000_000, 'ar')).toBe('د.إ 5 مليون');
+    expect(formatBudget(1_400_000, 2_000_000, 'ar')).toBe('د.إ 1.4 مليون – 2 مليون');
+    expect(formatBudget(750_000, 750_000, 'en')).toBe('AED 750K');
   });
   it('builds wa.me links from E.164', () =>
     expect(waLink('+971 50 123')).toBe('https://wa.me/97150123'));
