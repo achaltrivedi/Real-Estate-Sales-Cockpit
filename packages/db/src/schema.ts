@@ -115,6 +115,8 @@ export const messages = pgTable(
     channel: text('channel').notNull(),
     text: text('text').notNull(),
     quickReplies: jsonb('quick_replies'),
+    /** Salesperson who wrote an 'agent' message (human takeover). */
+    authorId: text('author_id').references(() => salespeople.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('messages_conversation_seq_idx').on(t.conversationId, t.seq)],
@@ -133,7 +135,26 @@ export const viewings = pgTable(
     mode: text('mode').notNull(),
     status: text('status').notNull().default('booked'),
   },
-  (t) => [index('viewings_lead_idx').on(t.leadId)],
+  (t) => [
+    index('viewings_lead_idx').on(t.leadId),
+    // Agent view: "my site visits", soonest first.
+    index('viewings_salesperson_starts_idx').on(t.salespersonId, t.startsAt),
+  ],
+);
+
+/** Internal notes on a lead (sales team only, never sent to the buyer). */
+export const leadNotes = pgTable(
+  'lead_notes',
+  {
+    id: text('id').primaryKey(),
+    leadId: text('lead_id')
+      .notNull()
+      .references(() => leads.id),
+    authorId: text('author_id').references(() => salespeople.id),
+    text: text('text').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('lead_notes_lead_idx').on(t.leadId, t.createdAt)],
 );
 
 /**

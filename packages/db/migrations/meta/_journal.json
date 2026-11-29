@@ -15,6 +15,13 @@
       "when": 1795852789348,
       "tag": "0001_scheduler_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795932526060,
+      "tag": "0002_sales_view",
+      "breakpoints": true
     }
   ]
 }

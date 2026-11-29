@@ -2,16 +2,23 @@ import { randomUUID } from 'node:crypto';
 import {
   EVENTS,
   canTransition,
+  type AddLeadNoteBody,
+  type AgentMessageBody,
+  type AgentMessageResponse,
   type Channel,
   type Conversation,
   type CreateLeadBody,
   type CreateViewingBody,
   type Lead,
+  type LeadDetailResponse,
+  type LeadNote,
   type LeadSource,
   type LeadStage,
   type Locale,
   type Message,
   type PatchLeadBody,
+  type PatchViewingBody,
+  type Viewing,
 } from '@gsc/contracts';
 import type { CrmAdapter } from '@gsc/crm';
 import {
@@ -116,6 +123,12 @@ export function createLeadService(
     if (!unitId) return null;
     const unit = await d.store.getUnit(unitId);
     return unit && unit.projectId === projectId ? unit : null;
+  }
+
+  async function requireSalesperson(salespersonId: string | undefined, field: string) {
+    if (!salespersonId) return;
+    if (!(await d.store.listSalespeople()).some((s) => s.id === salespersonId))
+      throw new HttpError(400, 'Unknown salesperson', { [field]: salespersonId });
   }
 
   async function changeStage(lead: Lead, to: LeadStage): Promise<Lead> {
@@ -493,12 +506,7 @@ export function createLeadService(
     async patchLead(leadId: string, body: PatchLeadBody) {
       let lead = await d.store.getLead(leadId);
       if (!lead) throw new HttpError(404, 'Lead not found');
-      if (
-        body.assignedToId &&
-        !(await d.store.listSalespeople()).some((s) => s.id === body.assignedToId)
-      ) {
-        throw new HttpError(400, 'Unknown salesperson', { assignedToId: body.assignedToId });
-      }
+      await requireSalesperson(body.assignedToId, 'assignedToId');
       if (body.stage) lead = await changeStage(lead, body.stage);
       const { stage: _s, ...rest } = body;
       return (await d.store.updateLead(leadId, rest))!;
@@ -514,15 +522,150 @@ export function createLeadService(
         lead = await changeStage(lead, 'qualified').catch(() => lead!);
       lead = await changeStage(lead, 'viewing_booked');
       lead = await assign(lead); // someone has to host the viewing
-      const viewing = {
+      const viewing: Viewing = {
         id: id('view'),
-        ...body,
-        salespersonId: lead.assignedToId,
-        status: 'booked' as const,
+        leadId: lead.id,
+        // Stored in UTC so every store returns the same string.
+        startsAt: new Date(body.startsAt).toISOString(),
+        mode: body.mode,
+        status: 'booked',
       };
+      if (body.unitId) viewing.unitId = body.unitId;
+      if (lead.assignedToId) viewing.salespersonId = lead.assignedToId;
       await d.store.insertViewing(viewing);
       d.bus.emit(EVENTS.viewingBooked, { at: now(), viewing, lead });
       return viewing;
+    },
+
+    // ---------- Sales view / agent view ----------
+
+    async getLeadDetail(leadId: string): Promise<LeadDetailResponse> {
+      const lead = await d.store.getLead(leadId);
+      if (!lead) throw new HttpError(404, 'Lead not found');
+      const [conversation, viewings, notes] = await Promise.all([
+        d.store.getConversation(lead.conversationId),
+        d.store.listViewings({ leadId }),
+        d.store.listNotes(leadId),
+      ]);
+      return {
+        lead,
+        conversation: conversation ?? {
+          id: lead.conversationId,
+          leadId,
+          status: 'bot',
+          messages: [],
+        },
+        viewings,
+        notes,
+      };
+    },
+
+    async addNote(leadId: string, body: AddLeadNoteBody): Promise<LeadNote> {
+      if (!(await d.store.getLead(leadId))) throw new HttpError(404, 'Lead not found');
+      await requireSalesperson(body.authorId, 'authorId');
+      const note: LeadNote = { id: id('note'), leadId, text: body.text, createdAt: now() };
+      if (body.authorId) note.authorId = body.authorId;
+      await d.store.insertNote(note);
+      return note;
+    },
+
+    /**
+     * Site-visit outcome. The lead follows: done -> viewed; the last booked visit cancelled or a
+     * no-show -> back to qualified (needs a new date); re-booked -> viewing_booked.
+     */
+    async patchViewing(viewingId: string, body: PatchViewingBody): Promise<Viewing> {
+      const before = await d.store.getViewing(viewingId);
+      if (!before) throw new HttpError(404, 'Viewing not found');
+      const updated = (await d.store.updateViewing(viewingId, {
+        status: body.status,
+        startsAt: body.startsAt ? new Date(body.startsAt).toISOString() : undefined,
+      }))!;
+      if (body.status && body.status !== before.status) {
+        let lead = (await d.store.getLead(before.leadId))!;
+        if (body.status === 'done' && lead.stage === 'viewing_booked') {
+          lead = await changeStage(lead, 'viewed');
+        } else if (
+          (body.status === 'no_show' || body.status === 'cancelled') &&
+          lead.stage === 'viewing_booked' &&
+          !(await d.store.listViewings({ leadId: lead.id, status: 'booked' })).length
+        ) {
+          lead = await changeStage(lead, 'qualified');
+        } else if (body.status === 'booked' && lead.stage === 'qualified') {
+          lead = await changeStage(lead, 'viewing_booked');
+        }
+      }
+      return updated;
+    },
+
+    /**
+     * A salesperson writes to the buyer. Takes the conversation over (bot goes quiet, follow-ups
+     * stop), assigns the lead to the writer if nobody owns it, and delivers over WhatsApp when the
+     * buyer is on WhatsApp (only inside the 24h customer-service window), otherwise into the
+     * widget conversation.
+     */
+    async agentMessage(
+      conversationId: string,
+      body: AgentMessageBody,
+    ): Promise<AgentMessageResponse> {
+      const conv = await d.store.getConversation(conversationId);
+      if (!conv) throw new HttpError(404, 'Conversation not found');
+      let lead = (await d.store.getLead(conv.leadId))!;
+      await requireSalesperson(body.authorId, 'authorId');
+
+      const viaWhatsApp = !!lead.phone && conv.messages.some((m) => m.channel === 'whatsapp');
+      if (viaWhatsApp && lead.optedOut)
+        throw new HttpError(409, 'The buyer opted out of WhatsApp messages');
+      if (viaWhatsApp && !inWhatsAppWindow(conv, clock()))
+        throw new HttpError(
+          409,
+          'Outside the WhatsApp 24-hour window: wait for the buyer to write, or call them',
+        );
+
+      if (conv.status !== 'human') await d.store.setConversationStatus(conv.id, 'human');
+      await attempt('scheduler.cancel', lead.id, () => d.scheduler.cancel(lead.id));
+      if (!lead.assignedToId) {
+        lead = body.authorId
+          ? ((await d.store.updateLead(lead.id, { assignedToId: body.authorId })) ?? lead)
+          : await assign(lead);
+      }
+      if (lead.stage === 'new') lead = await changeStage(lead, 'contacted');
+
+      const message: Message = {
+        id: id('msg'),
+        conversationId: conv.id,
+        role: 'agent',
+        channel: viaWhatsApp ? 'whatsapp' : 'web',
+        text: body.text,
+        createdAt: now(),
+      };
+      if (body.authorId) message.authorId = body.authorId;
+      await d.store.appendMessages(conv.id, [message]);
+
+      let delivery: AgentMessageResponse['delivery'] = 'web';
+      if (viaWhatsApp) {
+        const sent = await deliver(lead, { to: lead.phone!, text: body.text, locale: lead.locale });
+        delivery = sent ? 'whatsapp' : 'retry_queued';
+      }
+      return { message, status: 'human', delivery };
+    },
+
+    /** human = take over, bot = hand back (nurture resumes if still useful), closed = done. */
+    async setConversationStatus(conversationId: string, status: Conversation['status']) {
+      const conv = await d.store.getConversation(conversationId);
+      if (!conv) throw new HttpError(404, 'Conversation not found');
+      if (conv.status === status) return conv;
+      const lead = (await d.store.getLead(conv.leadId))!;
+      await d.store.setConversationStatus(conversationId, status);
+      if (status === 'bot') {
+        if (wantsNurture(lead, 'bot'))
+          await attempt('scheduler.scheduleSequence', lead.id, () =>
+            d.scheduler.scheduleSequence(lead.id),
+          );
+      } else {
+        await attempt('scheduler.cancel', lead.id, () => d.scheduler.cancel(lead.id));
+        if (status === 'human') await assign(lead);
+      }
+      return (await d.store.getConversation(conversationId))!;
     },
   };
 }

@@ -32,7 +32,12 @@ export const Unit = z.object({
 });
 export type Unit = z.infer<typeof Unit>;
 
-export const MilestoneTrigger = z.enum(['on_booking', 'construction', 'on_handover', 'post_handover']);
+export const MilestoneTrigger = z.enum([
+  'on_booking',
+  'construction',
+  'on_handover',
+  'post_handover',
+]);
 export type MilestoneTrigger = z.infer<typeof MilestoneTrigger>;
 
 export const PaymentMilestone = z.object({
@@ -147,6 +152,8 @@ export const Message = z.object({
   channel: Channel,
   text: z.string(),
   quickReplies: z.array(QuickReply).optional(),
+  /** Salesperson who wrote it (role 'agent' only). */
+  authorId: Id.optional(),
   createdAt: IsoDateTime,
 });
 export type Message = z.infer<typeof Message>;
@@ -163,16 +170,31 @@ export const Conversation = z.object({
 export type Conversation = z.infer<typeof Conversation>;
 
 // ---------- Viewing ----------
+export const ViewingStatus = z.enum(['booked', 'done', 'no_show', 'cancelled']);
+export type ViewingStatus = z.infer<typeof ViewingStatus>;
+export const ViewingMode = z.enum(['in_person', 'video_call']);
+export type ViewingMode = z.infer<typeof ViewingMode>;
+
 export const Viewing = z.object({
   id: Id,
   leadId: Id,
   unitId: Id.optional(),
   salespersonId: Id.optional(),
   startsAt: IsoDateTime,
-  mode: z.enum(['in_person', 'video_call']),
-  status: z.enum(['booked', 'done', 'no_show', 'cancelled']),
+  mode: ViewingMode,
+  status: ViewingStatus,
 });
 export type Viewing = z.infer<typeof Viewing>;
+
+// ---------- Lead notes (sales team only, never shown to the buyer) ----------
+export const LeadNote = z.object({
+  id: Id,
+  leadId: Id,
+  authorId: Id.optional(),
+  text: z.string().min(1).max(2000),
+  createdAt: IsoDateTime,
+});
+export type LeadNote = z.infer<typeof LeadNote>;
 
 // ---------- Seed file shape (assets/seed/project.json) ----------
 export const SeedFile = z.object({

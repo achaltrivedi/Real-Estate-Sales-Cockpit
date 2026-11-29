@@ -10,6 +10,13 @@
     }
   ],
   "components": {
+    "securitySchemes": {
+      "staffToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "STAFF_API_TOKEN (sales team endpoints; enforced when the env var is set)"
+      }
+    },
     "schemas": {},
     "parameters": {}
   },
@@ -732,6 +739,10 @@
                                   ]
                                 }
                               },
+                              "authorId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "createdAt": {
                                 "type": "string",
                                 "format": "date-time"
@@ -769,6 +780,11 @@
       "get": {
         "operationId": "listLeads",
         "summary": "Leads for the dashboard",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
         "parameters": [
           {
             "schema": {
@@ -794,6 +810,28 @@
             },
             "required": false,
             "name": "projectId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "assignedToId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web_widget",
+                "whatsapp",
+                "manual"
+              ]
+            },
+            "required": false,
+            "name": "source",
             "in": "query"
           }
         ],
@@ -1007,6 +1045,11 @@
       "patch": {
         "operationId": "patchLead",
         "summary": "Update stage / assignment",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
         "parameters": [
           {
             "schema": {
@@ -1240,6 +1283,411 @@
             }
           }
         }
+      },
+      "get": {
+        "operationId": "getLead",
+        "summary": "Lead with conversation, viewings and notes",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lead": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "projectId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "phone": {
+                          "type": "string"
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email"
+                        },
+                        "locale": {
+                          "type": "string",
+                          "enum": [
+                            "en",
+                            "ar"
+                          ]
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "web_widget",
+                            "whatsapp",
+                            "manual"
+                          ]
+                        },
+                        "stage": {
+                          "type": "string",
+                          "enum": [
+                            "new",
+                            "contacted",
+                            "qualified",
+                            "viewing_booked",
+                            "viewed",
+                            "reserved",
+                            "lost"
+                          ]
+                        },
+                        "consent": {
+                          "type": "object",
+                          "properties": {
+                            "given": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "given",
+                            "at",
+                            "text"
+                          ]
+                        },
+                        "optedOut": {
+                          "type": "boolean"
+                        },
+                        "interestedUnitIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "qualification": {
+                          "type": "object",
+                          "properties": {
+                            "budgetMinAed": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "budgetMaxAed": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "timeline": {
+                              "type": "string",
+                              "enum": [
+                                "now",
+                                "0_3_months",
+                                "3_6_months",
+                                "6_12_months",
+                                "exploring"
+                              ]
+                            },
+                            "unitType": {
+                              "type": "string",
+                              "enum": [
+                                "studio",
+                                "1br",
+                                "2br",
+                                "3br",
+                                "4br",
+                                "penthouse",
+                                "townhouse"
+                              ]
+                            },
+                            "purpose": {
+                              "type": "string",
+                              "enum": [
+                                "investor",
+                                "end_user"
+                              ]
+                            },
+                            "score": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 100
+                            },
+                            "isQualified": {
+                              "type": "boolean"
+                            },
+                            "missing": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "budget",
+                                  "timeline",
+                                  "unitType",
+                                  "purpose"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "score",
+                            "isQualified",
+                            "missing"
+                          ]
+                        },
+                        "assignedToId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "conversationId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "firstResponseMs": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "projectId",
+                        "locale",
+                        "source",
+                        "stage",
+                        "consent",
+                        "optedOut",
+                        "interestedUnitIds",
+                        "qualification",
+                        "conversationId",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    },
+                    "conversation": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "leadId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "bot",
+                            "human",
+                            "closed"
+                          ]
+                        },
+                        "messages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "conversationId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "role": {
+                                "type": "string",
+                                "enum": [
+                                  "buyer",
+                                  "assistant",
+                                  "agent",
+                                  "system"
+                                ]
+                              },
+                              "channel": {
+                                "type": "string",
+                                "enum": [
+                                  "web",
+                                  "whatsapp"
+                                ]
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "quickReplies": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "label"
+                                  ]
+                                }
+                              },
+                              "authorId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "conversationId",
+                              "role",
+                              "channel",
+                              "text",
+                              "createdAt"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "leadId",
+                        "status",
+                        "messages"
+                      ]
+                    },
+                    "viewings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "leadId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "unitId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "salespersonId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "startsAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "in_person",
+                              "video_call"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "booked",
+                              "done",
+                              "no_show",
+                              "cancelled"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "leadId",
+                          "startsAt",
+                          "mode",
+                          "status"
+                        ]
+                      }
+                    },
+                    "notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "leadId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "authorId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "leadId",
+                          "text",
+                          "createdAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "lead",
+                    "conversation",
+                    "viewings",
+                    "notes"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/conversations/{id}": {
@@ -1329,6 +1777,156 @@
                                 "label"
                               ]
                             }
+                          },
+                          "authorId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "conversationId",
+                          "role",
+                          "channel",
+                          "text",
+                          "createdAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "leadId",
+                    "status",
+                    "messages"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchConversation",
+        "summary": "Take over / hand back to the bot / close",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "bot",
+                      "human",
+                      "closed"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "leadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "bot",
+                        "human",
+                        "closed"
+                      ]
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "conversationId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "buyer",
+                              "assistant",
+                              "agent",
+                              "system"
+                            ]
+                          },
+                          "channel": {
+                            "type": "string",
+                            "enum": [
+                              "web",
+                              "whatsapp"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "quickReplies": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            }
+                          },
+                          "authorId": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "createdAt": {
                             "type": "string",
@@ -1452,6 +2050,10 @@
                                 "label"
                               ]
                             }
+                          },
+                          "authorId": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "createdAt": {
                             "type": "string",
@@ -1644,6 +2246,10 @@
                               ]
                             }
                           },
+                          "authorId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -1769,12 +2375,146 @@
             }
           }
         }
+      },
+      "get": {
+        "operationId": "listViewings",
+        "summary": "Site visits, soonest first",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "salespersonId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "booked",
+                "done",
+                "no_show",
+                "cancelled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "leadId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "viewings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "leadId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "unitId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "salespersonId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "startsAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "in_person",
+                              "video_call"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "booked",
+                              "done",
+                              "no_show",
+                              "cancelled"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "leadId",
+                          "startsAt",
+                          "mode",
+                          "status"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "viewings"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/metrics/funnel": {
       "get": {
         "operationId": "getFunnel",
         "summary": "Funnel counts + response-time metric",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -1815,6 +2555,416 @@
                   "required": [
                     "buckets",
                     "medianFirstResponseMs"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/salespeople": {
+      "get": {
+        "operationId": "listSalespeople",
+        "summary": "Sales team (agent picker)",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "salespeople": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "languages": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "en",
+                                "ar"
+                              ]
+                            }
+                          },
+                          "unitTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "studio",
+                                "1br",
+                                "2br",
+                                "3br",
+                                "4br",
+                                "penthouse",
+                                "townhouse"
+                              ]
+                            }
+                          },
+                          "available": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "languages",
+                          "unitTypes",
+                          "available"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "salespeople"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/leads/{id}/notes": {
+      "post": {
+        "operationId": "addLeadNote",
+        "summary": "Internal note on a lead",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "authorId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "leadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "authorId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "leadId",
+                    "text",
+                    "createdAt"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/viewings/{id}": {
+      "patch": {
+        "operationId": "patchViewing",
+        "summary": "Mark a site visit done / no-show / cancelled, or reschedule",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "booked",
+                      "done",
+                      "no_show",
+                      "cancelled"
+                    ]
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "leadId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "unitId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "salespersonId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "startsAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "in_person",
+                        "video_call"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "booked",
+                        "done",
+                        "no_show",
+                        "cancelled"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "leadId",
+                    "startsAt",
+                    "mode",
+                    "status"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/conversations/{id}/agent-messages": {
+      "post": {
+        "operationId": "sendAgentMessage",
+        "summary": "Salesperson reply (takes the conversation over from the bot)",
+        "security": [
+          {
+            "staffToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "authorId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "conversationId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "buyer",
+                            "assistant",
+                            "agent",
+                            "system"
+                          ]
+                        },
+                        "channel": {
+                          "type": "string",
+                          "enum": [
+                            "web",
+                            "whatsapp"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "quickReplies": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ]
+                          }
+                        },
+                        "authorId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "conversationId",
+                        "role",
+                        "channel",
+                        "text",
+                        "createdAt"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "bot",
+                        "human",
+                        "closed"
+                      ]
+                    },
+                    "delivery": {
+                      "type": "string",
+                      "enum": [
+                        "web",
+                        "whatsapp",
+                        "retry_queued"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status",
+                    "delivery"
                   ]
                 }
               }

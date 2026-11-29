@@ -9,7 +9,7 @@ import {
 import { MockCrm } from '@gsc/crm';
 import { loadSeed, seedDatabase, type DbHandle } from '@gsc/db';
 import { createTestDb, resetLeadData } from '@gsc/db/testing';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from './config';
 import type { Deps } from './domain/lead-service';
 import { buildDeps, buildServer } from './server';
@@ -17,6 +17,12 @@ import { PostgresStore } from './store/postgres';
 
 const config = loadConfig({ NODE_ENV: 'test' });
 let pg: DbHandle | undefined;
+// Boot the in-process Postgres once per file, outside any test's 5s budget: under a parallel
+// `pnpm test` several PGlite instances start at once and a cold boot can take >5s.
+beforeAll(async () => {
+  pg = await createTestDb();
+  await seedDatabase(pg.db, loadSeed());
+}, 60_000);
 afterAll(() => pg?.close());
 
 /** Every adapter mocked (the offline demo path); only the store differs. */
@@ -25,12 +31,8 @@ const drivers: [string, () => Promise<Deps>][] = [
   [
     'postgres',
     async () => {
-      if (!pg) {
-        pg = await createTestDb();
-        await seedDatabase(pg.db, loadSeed());
-      }
-      await resetLeadData(pg.db);
-      return { ...buildDeps({}, config), store: new PostgresStore(pg.db) };
+      await resetLeadData(pg!.db);
+      return { ...buildDeps({}, config), store: new PostgresStore(pg!.db) };
     },
   ],
 ];

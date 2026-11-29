@@ -164,6 +164,30 @@ export function describeStoreContract(
       expect(await store.listLeads({ projectId: 'prj_nope' })).toEqual([]);
     });
 
+    it('filters leads by assigned salesperson and source (agent view)', async () => {
+      const mine = lead({ assignedToId: 'sp_omar', source: 'whatsapp' });
+      const other = lead({ assignedToId: 'sp_layla' });
+      const unassigned = lead();
+      for (const l of [mine, other, unassigned]) await store.insertLead(l);
+      expect((await store.listLeads({ assignedToId: 'sp_omar' })).map((l) => l.id)).toEqual([
+        mine.id,
+      ]);
+      expect((await store.listLeads({ source: 'whatsapp' })).map((l) => l.id)).toEqual([mine.id]);
+      expect(await store.listLeads({ assignedToId: 'sp_omar', source: 'web_widget' })).toEqual([]);
+    });
+
+    it('round-trips the author of an agent message', async () => {
+      const l = lead();
+      await withConversation(l);
+      await store.appendMessages(l.conversationId, [
+        msg(l.conversationId, 'agent-hi', { role: 'agent', authorId: 'sp_omar' }),
+        msg(l.conversationId, 'bot-hi'),
+      ]);
+      const [a, b] = (await store.getConversation(l.conversationId))!.messages;
+      expect(a).toMatchObject({ role: 'agent', authorId: 'sp_omar' });
+      expect(b).not.toHaveProperty('authorId');
+    });
+
     it('keeps conversation messages in insertion order, with quick replies', async () => {
       const l = lead();
       const first = msg(l.conversationId, 'a', {
@@ -221,6 +245,91 @@ export function describeStoreContract(
         }),
       ).resolves.toBeUndefined();
       await expect(store.ping()).resolves.toBeUndefined();
+    });
+
+    it('lists, filters and updates viewings (soonest first)', async () => {
+      const l = lead();
+      const l2 = lead();
+      await store.insertLead(l);
+      await store.insertLead(l2);
+      const base = { leadId: l.id, mode: 'in_person' as const, status: 'booked' as const };
+      await store.insertViewing({
+        ...base,
+        id: 'view_b',
+        salespersonId: 'sp_omar',
+        startsAt: '2026-02-02T10:00:00.000Z',
+      });
+      await store.insertViewing({
+        ...base,
+        id: 'view_a',
+        salespersonId: 'sp_layla',
+        startsAt: '2026-02-01T10:00:00.000Z',
+      });
+      await store.insertViewing({
+        ...base,
+        id: 'view_c',
+        leadId: l2.id,
+        startsAt: '2026-02-03T10:00:00.000Z',
+        mode: 'video_call',
+      });
+      const ids = async (f: Parameters<Store['listViewings']>[0]) =>
+        (await store.listViewings(f)).map((v) => v.id);
+
+      expect(await ids({})).toEqual(['view_a', 'view_b', 'view_c']);
+      expect(await ids({ salespersonId: 'sp_omar' })).toEqual(['view_b']);
+      expect(await ids({ leadId: l2.id })).toEqual(['view_c']);
+      expect(
+        await ids({ from: '2026-02-02T10:00:00.000Z', to: '2026-02-03T10:00:00.000Z' }),
+      ).toEqual(['view_b']);
+      // Absent optional fields stay absent.
+      expect(await store.getViewing('view_c')).toEqual({
+        id: 'view_c',
+        leadId: l2.id,
+        startsAt: '2026-02-03T10:00:00.000Z',
+        mode: 'video_call',
+        status: 'booked',
+      });
+
+      const done = await store.updateViewing('view_a', { status: 'done' });
+      expect(done).toMatchObject({ id: 'view_a', status: 'done', salespersonId: 'sp_layla' });
+      expect(await ids({ status: 'booked' })).toEqual(['view_b', 'view_c']);
+      const moved = await store.updateViewing('view_b', { startsAt: '2026-02-05T08:00:00.000Z' });
+      expect(moved?.startsAt).toBe('2026-02-05T08:00:00.000Z');
+      expect(await ids({})).toEqual(['view_a', 'view_c', 'view_b']);
+      expect(await store.updateViewing('view_nope', { status: 'done' })).toBeNull();
+      expect(await store.getViewing('view_nope')).toBeNull();
+    });
+
+    it('stores lead notes, newest first, per lead', async () => {
+      const l = lead();
+      const other = lead();
+      await store.insertLead(l);
+      await store.insertLead(other);
+      await store.insertNote({
+        id: 'note_1',
+        leadId: l.id,
+        authorId: 'sp_omar',
+        text: 'Prefers calls after 6pm',
+        createdAt: '2026-01-05T10:00:00.000Z',
+      });
+      await store.insertNote({
+        id: 'note_2',
+        leadId: l.id,
+        text: 'يفضل الطابق العالي',
+        createdAt: '2026-01-06T10:00:00.000Z',
+      });
+      await store.insertNote({
+        id: 'note_3',
+        leadId: other.id,
+        text: 'x',
+        createdAt: '2026-01-07T10:00:00.000Z',
+      });
+      const notes = await store.listNotes(l.id);
+      expect(notes.map((n) => n.id)).toEqual(['note_2', 'note_1']);
+      expect(notes[0]).not.toHaveProperty('authorId');
+      expect(notes[0]!.text).toBe('يفضل الطابق العالي');
+      expect(notes[1]).toMatchObject({ authorId: 'sp_omar' });
+      expect(await store.listNotes('lead_nope')).toEqual([]);
     });
   });
 }
