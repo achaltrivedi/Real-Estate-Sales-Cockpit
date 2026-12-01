@@ -28,6 +28,16 @@ export function usesTransactionPooler(url: string): boolean {
   }
 }
 
+/** "host:port/db" without credentials, for logs and scripts (never print the URL itself: it holds the password). */
+export function describeDatabaseUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname}:${u.port || '5432'}${u.pathname}`;
+  } catch {
+    return '(invalid DATABASE_URL)';
+  }
+}
+
 /**
  * Connection pool for the API / scripts. Lazy: no socket is opened until the first query.
  * TLS follows `sslmode` in the URL (Supabase: append `?sslmode=require`).

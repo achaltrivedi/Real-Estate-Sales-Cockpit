@@ -7,6 +7,8 @@ const opt = <T extends z.ZodTypeAny>(t: T) => z.preprocess(blankToUndefined, t.o
 const Env = z.object({
   NODE_ENV: opt(z.enum(['development', 'test', 'production'])),
   API_PORT: opt(z.coerce.number().int().min(1).max(65535)),
+  /** Set by hosts such as Render; API_PORT wins when both are set. */
+  PORT: opt(z.coerce.number().int().min(1).max(65535)),
   API_HOST: opt(z.string()),
   LOG_LEVEL: opt(z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])),
   /** Comma-separated origins, or "*". Unset: any origin outside production, none in production. */
@@ -80,6 +82,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       'STAFF_API_TOKEN is required in production (the dashboard endpoints expose lead data)',
     );
 
+  if (nodeEnv === 'production' && e.MESSAGING_CHANNEL === 'whatsapp') {
+    const missing = (['WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN'] as const).filter(
+      (k) => !e[k],
+    );
+    if (missing.length)
+      throw new ConfigError(
+        `MESSAGING_CHANNEL=whatsapp in production needs ${missing.join(' and ')} (unsigned webhooks could be forged)`,
+      );
+  }
+
   const quietHours = e.QUIET_HOURS ?? '22:00-08:00';
   const timeZone = e.TIMEZONE ?? 'Asia/Dubai';
   let followUpDelaysMs: number[];
@@ -95,7 +107,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   return {
     env: nodeEnv,
-    port: e.API_PORT ?? 4000,
+    port: e.API_PORT ?? e.PORT ?? 4000,
     host: e.API_HOST ?? '0.0.0.0',
     logLevel: e.LOG_LEVEL ?? (nodeEnv === 'test' ? 'silent' : 'info'),
     corsOrigins,

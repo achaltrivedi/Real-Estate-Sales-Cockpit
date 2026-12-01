@@ -10,6 +10,7 @@ import { AGENT_COOKIE, LOCALE_COOKIE, getPrefs } from '@/lib/prefs';
 import {
   SESSION_COOKIE,
   SESSION_TTL_S,
+  accessMode,
   createSession,
   passwordMatches,
   safeNextPath,
@@ -37,6 +38,8 @@ const str = (fd: FormData, k: string) => {
  */
 async function requireSession() {
   const secret = process.env.DASHBOARD_PASSWORD;
+  if (accessMode(secret) === 'locked')
+    throw new Error('Dashboard locked: DASHBOARD_PASSWORD is not set');
   if (!secret) return;
   if (!(await verifySession(secret, (await cookies()).get(SESSION_COOKIE)?.value)))
     redirect('/login');

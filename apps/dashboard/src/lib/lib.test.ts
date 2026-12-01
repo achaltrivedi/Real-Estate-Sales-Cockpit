@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { funnelSteps, qualifiedShare } from '../features/funnel/metrics';
 import { dubaiDayKey, dubaiLocalToIso, formatBudget, waLink } from './format';
 import { DICTS } from './i18n';
-import { createSession, passwordMatches, safeNextPath, verifySession } from './session';
+import { accessMode, createSession, passwordMatches, safeNextPath, verifySession } from './session';
 
 describe('session', () => {
   it('accepts its own cookie until it expires, and nothing else', async () => {
@@ -20,6 +20,11 @@ describe('session', () => {
     expect(await passwordMatches('s3cret', 's3cret')).toBe(true);
     expect(await passwordMatches('s3cret', 's3cret ')).toBe(false);
     expect(await passwordMatches('s3cret', '')).toBe(false);
+  });
+  it('locks a hosted dashboard that has no password instead of serving it open', () => {
+    expect(accessMode('pw', true)).toBe('password');
+    expect(accessMode('', true)).toBe('locked');
+    expect(accessMode(undefined, false)).toBe('open');
   });
   it('only redirects to same-site paths after sign-in', () => {
     expect(safeNextPath('/leads/lead_1?x=1')).toBe('/leads/lead_1?x=1');

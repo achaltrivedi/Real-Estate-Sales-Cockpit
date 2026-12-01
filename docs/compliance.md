@@ -4,7 +4,7 @@
 
 | Topic | Demo behaviour | Before real launch |
 |---|---|---|
-| Hosting / data residency | Vercel + small container host, sample data only | Confirm UAE residency needs |
+| Hosting / data residency | Vercel (Singapore functions) + Render (Singapore) + Supabase (Seoul); sample data only. Row-level security on every table blocks Supabase's public Data API | Confirm UAE residency needs (UAE-region hosting if required) |
 | Consent records | `Lead.consent` stores `given`, timestamp and exact text; API rejects leads without consent | Legal review of consent text (en/ar) |
 | Opt-out | `STOP` / `إيقاف` (and variants) sets `optedOut`, cancels pending follow-ups; only the confirmation is sent | WhatsApp opt-in policy, template approval |
 | WhatsApp-initiated leads | A buyer who messages first gets a lead with consent text "Buyer started the conversation on WhatsApp (inbound message)"; replies only, follow-ups stop on STOP | Confirm this basis for follow-ups with counsel; capture explicit marketing consent before promotional messages |

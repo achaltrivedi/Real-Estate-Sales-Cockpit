@@ -1,7 +1,7 @@
 /**
  * Dashboard sign-in: one shared password (DASHBOARD_PASSWORD) → signed, expiring cookie.
  * Web Crypto only, so the same code runs in middleware (edge) and server actions (node).
- * No password configured = open dashboard (local dev).
+ * No password configured = open dashboard, but only locally: a hosted deployment locks itself (accessMode).
  */
 export const SESSION_COOKIE = 'gsc_session';
 export const SESSION_TTL_S = 7 * 24 * 3600;
@@ -53,4 +53,16 @@ export async function passwordMatches(secret: string, typed: string): Promise<bo
 /** Only same-site relative paths, so ?next= can't bounce a signed-in user to another site. */
 export function safeNextPath(next: unknown): string {
   return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : '/';
+}
+
+/**
+ * open = local dev without a password; password = sign-in required; locked = deployed on a host
+ * (Vercel sets VERCEL=1) without DASHBOARD_PASSWORD, so lead data is refused rather than served to anyone.
+ */
+export function accessMode(
+  password: string | undefined = process.env.DASHBOARD_PASSWORD,
+  hosted: boolean = !!process.env.VERCEL,
+): 'open' | 'password' | 'locked' {
+  if (password) return 'password';
+  return hosted ? 'locked' : 'open';
 }

@@ -1,0 +1,79 @@
+# Render Blueprint: the engine (apps/api) on Render's free web service.
+# Setup and the full variable table: docs/deploy.md. Secrets are never written here:
+# `sync: false` = Render asks for the value when the Blueprint is created;
+# `generateValue: true` = Render creates a random secret (copy it from the dashboard where needed).
+services:
+  - type: web
+    name: gsc-api
+    runtime: node
+    plan: free
+    # Closest free region to the Supabase project (Seoul) and to the UAE.
+    region: singapore
+    # NODE_ENV is set for the start command only, so the install keeps devDependencies (tsx runs the TS sources).
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
+    startCommand: NODE_ENV=production pnpm --filter @gsc/api start
+    healthCheckPath: /health
+    autoDeploy: true
+    # Redeploy only when something the engine runs on changes (not on landing-page commits).
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/contracts/**
+        - packages/qualifier/**
+        - packages/messaging/**
+        - packages/crm/**
+        - packages/db/**
+        - packages/config/**
+        - assets/seed/**
+        - pnpm-lock.yaml
+        - package.json
+        - .nvmrc
+        - render.yaml
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: LOG_LEVEL
+        value: info
+      # Supabase session pooler URL + ?sslmode=require (docs/deploy.md §1).
+      - key: DATA_DRIVER
+        value: postgres
+      - key: DATABASE_URL
+        sync: false
+      # The Vercel URLs of the website and dashboard, comma-separated (no trailing slash).
+      - key: CORS_ORIGINS
+        sync: false
+      # Shared with the dashboard on Vercel: copy this generated value there.
+      - key: STAFF_API_TOKEN
+        generateValue: true
+      - key: LLM_PROVIDER
+        value: openai
+      - key: LLM_MODEL
+        value: gpt-4o-mini
+      - key: LLM_API_KEY
+        sync: false
+      # mock until the Meta app is ready, then whatsapp (docs/deploy.md §4).
+      - key: MESSAGING_CHANNEL
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      # Paste this generated value into Meta's webhook "Verify token" field.
+      - key: WHATSAPP_VERIFY_TOKEN
+        generateValue: true
+      - key: DEFAULT_PROJECT_ID
+        value: prj_azure_crest
+      - key: DEFAULT_COUNTRY_CODE
+        value: '971'
+      - key: CRM_ADAPTER
+        value: mock
+      - key: FOLLOW_UP_DELAYS
+        value: 1h,24h,72h
+      - key: SCHEDULER_POLL_SECONDS
+        value: '15'
+      - key: QUIET_HOURS
+        value: 22:00-08:00
+      - key: TIMEZONE
+        value: Asia/Dubai

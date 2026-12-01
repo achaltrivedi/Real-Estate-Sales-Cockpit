@@ -5,8 +5,12 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * Keeps every page fresh: listens to the engine's change feed (proxied by /api/stream so the staff
- * token stays server-side) and re-renders the current page, debounced. While the stream is down it
- * falls back to polling every 20s; EventSource reconnects by itself.
+ * token stays server-side) and re-renders the current page, debounced.
+ *
+ * Hosting-aware: serverless hosts cut long responses (the proxy caps itself at 60s), so the stream
+ * drops and EventSource reconnects by itself; every reconnect refreshes once to pick up anything that
+ * changed in the gap. While the stream is down it polls every 20s. A hidden tab closes the stream
+ * (no function time burned on a forgotten tab) and catches up when it becomes visible again.
  */
 export function LiveRefresh({ live, reconnecting }: { live: string; reconnecting: string }) {
   const router = useRouter();
@@ -14,19 +18,38 @@ export function LiveRefresh({ live, reconnecting }: { live: string; reconnecting
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
-    const es = new EventSource('/api/stream');
+    let es: EventSource | undefined;
+    let opened = false;
     const refresh = () => {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => router.refresh(), 400);
     };
-    es.onopen = () => setConnected(true);
-    es.onmessage = refresh;
-    es.onerror = () => setConnected(false);
+    const connect = () => {
+      if (es) return;
+      es = new EventSource('/api/stream');
+      es.onopen = () => {
+        setConnected(true);
+        if (opened) refresh(); // a reconnect: events may have been missed while it was down
+        opened = true;
+      };
+      es.onmessage = refresh;
+      es.onerror = () => setConnected(false);
+    };
+    const disconnect = () => {
+      es?.close();
+      es = undefined;
+      setConnected(false);
+    };
+    const onVisibility = () => (document.hidden ? disconnect() : connect());
+
+    if (!document.hidden) connect();
+    document.addEventListener('visibilitychange', onVisibility);
     const poll = setInterval(() => {
-      if (es.readyState !== EventSource.OPEN) router.refresh();
+      if (!document.hidden && es?.readyState !== EventSource.OPEN) router.refresh();
     }, 20_000);
     return () => {
-      es.close();
+      document.removeEventListener('visibilitychange', onVisibility);
+      disconnect();
       clearInterval(poll);
       clearTimeout(timer.current);
     };

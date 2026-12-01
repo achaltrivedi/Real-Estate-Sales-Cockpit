@@ -1,9 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { SESSION_COOKIE, verifySession } from './lib/session';
+import { accessMode, SESSION_COOKIE, verifySession } from './lib/session';
 
 /** Every page and the live stream need a session once DASHBOARD_PASSWORD is set. */
 export async function middleware(req: NextRequest) {
   const secret = process.env.DASHBOARD_PASSWORD;
+  const mode = accessMode(secret, !!process.env.VERCEL);
+  if (mode === 'locked')
+    return new NextResponse('Dashboard locked: set DASHBOARD_PASSWORD on the host and redeploy.', {
+      status: 503,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    });
   if (!secret) return NextResponse.next();
   if (await verifySession(secret, req.cookies.get(SESSION_COOKIE)?.value))
     return NextResponse.next();
