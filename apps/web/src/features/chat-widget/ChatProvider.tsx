@@ -2,10 +2,10 @@
 
 import type { Locale, Message } from '@gsc/contracts';
 import { useLocale, useTranslations } from 'next-intl';
-import { createContext, useCallback, useContext, useMemo, useReducer, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
 import { PROJECT_ID, api } from '@/lib/api';
 import { ChatWidget } from './ChatWidget';
-import { chatReducer, initialChatState, type UnitContext } from './state';
+import { chatReducer, initialChatState, syncIntervalMs, type UnitContext } from './state';
 
 export interface ChatActions {
   start: (contact: { name?: string; phone?: string }) => Promise<void>;
@@ -120,6 +120,35 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }),
     [open, locale, t, state.unit, state.conversationId, state.lead],
   );
+
+  // Keep the thread in step with the server while the widget is open, so a salesperson's replies (human
+  // takeover from the dashboard) appear without the buyer having to send something first.
+  const every = syncIntervalMs(state);
+  const conversationId = state.conversationId;
+  const sending = state.sending;
+  useEffect(() => {
+    if (!every || !conversationId) return;
+    let stopped = false;
+    const sync = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const conversation = await api('getConversation', { params: { id: conversationId } });
+        if (!stopped) dispatch({ type: 'synced', conversation });
+      } catch {
+        // offline / API restarting: try again on the next tick
+      }
+    };
+    if (!sending) void sync(); // straight away on (re)open and after each status change
+    const id = window.setInterval(() => void sync(), every);
+    const onVisible = () => document.visibilityState === 'visible' && void sync();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [every, conversationId]);
 
   const ctx = useMemo(() => ({ open }), [open]);
 

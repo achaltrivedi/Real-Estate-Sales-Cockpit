@@ -33,7 +33,20 @@
     "amenitiesTitle": "A resort, kept private",
     "amenitiesBody": "Seven floors of shared life between the lagoon and the sky, reserved for residents and their guests.",
     "arrivalCaption": "The arrival court, under a cantilevered bronze canopy",
-    "facadeCaption": "Travertine, bronze and glass, shaped into the towers’ flowing balconies"
+    "facadeCaption": "Travertine, bronze and glass, shaped into the towers’ flowing balconies",
+    "marquee": [
+      "Waterfront living",
+      "Two sculpted towers",
+      "Studios to sky penthouses",
+      "A resort, kept private",
+      "Golden-hour balconies"
+    ],
+    "plansBefore": "Before handover",
+    "plansAfter": "After handover",
+    "closingEyebrow": "Private viewings",
+    "closingTitle": "Come and see the light for yourself.",
+    "closingBody": "Our sales gallery on the lagoon is open daily. Book a private viewing in person or by video call, and an advisor will walk you through every residence.",
+    "closingBook": "Book a private viewing"
   },
   "units": {
     "type": {
@@ -132,6 +145,7 @@
     "launcher": "Chat with us",
     "title": "Azure Crest assistant",
     "statusBot": "Instant replies · sample project",
+    "advisor": "Advisor",
     "statusHuman": "A human advisor will reply here shortly",
     "handoff": "Talk to a human",
     "close": "Close chat",
@@ -169,7 +183,8 @@
     "outroEyebrow": "The sky terrace · Tower 1",
     "outro": "Life, above the shoreline.",
     "ctaExplore": "Explore residences",
-    "cta3d": "View in 3D"
+    "cta3d": "View in 3D",
+    "tagline": "Two sculpted towers on a private lagoon"
   },
   "experience": {
     "eyebrow": "In three dimensions",
@@ -182,7 +197,25 @@
     "details": "Residence details",
     "plan": "Payment plan",
     "hint": "Drag to orbit · scroll or pinch to zoom · tap a residence",
-    "unsupported": "Interactive 3D is not available on this device."
+    "unsupported": "Interactive 3D is not available on this device.",
+    "pickFloor": "Pick your floor",
+    "pickFloorHint": "Slide along the rail to light up a floor",
+    "towers": {
+      "T1": "Crest",
+      "T2": "Shore"
+    },
+    "floorN": "Floor {n}",
+    "homesAvailable": "{available} of {total} homes available",
+    "noneAvailable": "All {total} homes reserved or sold",
+    "from": "From {price}",
+    "openFloor": "Homes on floor {n}",
+    "time": {
+      "label": "Time of day",
+      "sunrise": "Sunrise",
+      "noon": "Noon",
+      "sunset": "Sunset",
+      "night": "Night"
+    }
   },
   "footer": {
     "tagline": "A fictional waterfront address, created to demonstrate the Genesis sales cockpit.",
@@ -302,6 +335,47 @@
         "boardwalk": "Boardwalk"
       },
       "unavailable": "This view could not be loaded. Please try again."
+    }
+  },
+  "rise": {
+    "eyebrow": "From the ground up",
+    "title": "Watch it rise",
+    "intro": "Scroll to build Azure Crest, from the first pour to its first night on the lagoon.",
+    "chaptersLabel": "Construction stages",
+    "cta": "Explore it in 3D",
+    "chapters": {
+      "ground": {
+        "title": "The plot",
+        "body": "A waterfront parcel on the lagoon, cleared and ready."
+      },
+      "foundations": {
+        "title": "Foundations",
+        "body": "Raft foundations, then the podium that will carry the gardens and pool."
+      },
+      "frame": {
+        "title": "The frame",
+        "body": "Cores and slabs climb floor by floor, the cranes rising with them."
+      },
+      "facade": {
+        "title": "The façade",
+        "body": "Curtain-wall glass and bronze fins follow the frame upwards."
+      },
+      "topped": {
+        "title": "Topped out",
+        "body": "Crest and Shore reach full height, and the cranes come down."
+      },
+      "finished": {
+        "title": "Complete",
+        "body": "Landscaped podium, pool deck and promenade, ready for handover."
+      },
+      "evening": {
+        "title": "Golden hour",
+        "body": "Six in the evening, when the towers turn to bronze over the water."
+      },
+      "night": {
+        "title": "After dark",
+        "body": "Homes glow along the lagoon as the city lights up behind."
+      }
     }
   }
 }

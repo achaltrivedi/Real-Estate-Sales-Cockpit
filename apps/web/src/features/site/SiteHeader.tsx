@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, usePathname } from '@/i18n/routing';
 import { Monogram } from './Monogram';
 
@@ -15,6 +15,28 @@ export function SiteHeader() {
   const pathname = usePathname();
   const overHero = pathname === '/';
   const [scrolled, setScrolled] = useState(false);
+  const progress = useRef<HTMLSpanElement>(null);
+
+  // Reading progress: a champagne hairline along the header's lower edge (one transform write per frame).
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      raf = 0;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (progress.current) progress.current.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max).toFixed(4) : 0})`;
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    draw();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     if (!overHero) return;
@@ -34,7 +56,7 @@ export function SiteHeader() {
           {t('sample').toUpperCase()}
         </div>
         <header
-          className={`transition-all duration-700 ease-luxe ${
+          className={`relative transition-all duration-700 ease-luxe ${
             solid ? 'border-b border-night/5 bg-ivory/85 backdrop-blur-md' : 'bg-gradient-to-b from-night/45 to-transparent'
           }`}
         >
@@ -62,6 +84,12 @@ export function SiteHeader() {
               </Link>
             </nav>
           </div>
+          <span
+            ref={progress}
+            aria-hidden
+            className="absolute inset-x-0 bottom-0 h-px origin-left bg-gradient-to-r from-champagne-dark via-champagne to-champagne-light rtl:origin-right"
+            style={{ transform: 'scaleX(0)' }}
+          />
         </header>
       </div>
       {!overHero && <div aria-hidden className="h-[96px]" />}

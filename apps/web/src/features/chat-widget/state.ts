@@ -37,6 +37,7 @@ export type ChatAction =
   | { type: 'send'; message: Message }
   | { type: 'received'; tempId: string; response: SendMessageResponse }
   | { type: 'handoff'; conversation: Conversation }
+  | { type: 'synced'; conversation: Conversation }
   | { type: 'showViewingPicker'; show: boolean }
   | { type: 'viewingBooked'; viewing: Viewing; confirmation: Message }
   | { type: 'failed'; error: NonNullable<ChatState['error']>; tempId?: string };
@@ -73,6 +74,13 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
       };
     case 'handoff':
       return { ...s, status: a.conversation.status, messages: a.conversation.messages, showViewingPicker: false };
+    case 'synced': {
+      // A periodic re-fetch: brings in what a salesperson wrote from the dashboard (human takeover).
+      if (a.conversation.id !== s.conversationId) return s;
+      const messages = mergeSynced(s.messages, a.conversation.messages);
+      if (a.conversation.status === s.status && messages === s.messages) return s;
+      return { ...s, status: a.conversation.status, messages };
+    }
     case 'showViewingPicker':
       return { ...s, showViewingPicker: a.show };
     case 'viewingBooked':
@@ -86,6 +94,27 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
         messages: a.tempId ? s.messages.filter((m) => m.id !== a.tempId) : s.messages,
       };
   }
+}
+
+/**
+ * The server's thread, plus what only exists in this widget: an optimistic buyer message still in flight
+ * (`tmp_`) and local confirmations (`local_`). Returns `current` unchanged when nothing new arrived.
+ */
+export function mergeSynced(current: Message[], server: Message[]): Message[] {
+  const known = new Set(server.map((m) => m.id));
+  const localOnly = current.filter((m) => !known.has(m.id) && (m.id.startsWith('tmp_') || m.id.startsWith('local_')));
+  const serverInCurrent = current.filter((m) => known.has(m.id)).length;
+  if (serverInCurrent === server.length && current.length === server.length + localOnly.length) return current;
+  return [...server, ...localOnly].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+}
+
+/**
+ * How often the open widget re-fetches the conversation: often while a salesperson has it (their replies
+ * only arrive this way), less often while the bot does (to notice a takeover); never once closed.
+ */
+export function syncIntervalMs(s: Pick<ChatState, 'open' | 'phase' | 'status'>): number | null {
+  if (!s.open || s.phase !== 'chatting' || s.status === 'closed') return null;
+  return s.status === 'human' ? 5_000 : 15_000;
 }
 
 /** Quick replies are only offered on the latest assistant message while the bot is in charge. */

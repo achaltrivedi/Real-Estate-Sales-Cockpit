@@ -11,11 +11,12 @@ and it always matches the seed data.
 | --- | --- |
 | `source/build_tower.py` | Blender script that builds the scene from `assets/seed/project.json` and exports the GLB |
 | `source/cinematic.py` | Renders the layered hero stills in `apps/web/public/cinematic/` (Cycles, uses the 2048 px textures) |
+| `source/skyline.py` | Bakes the distant downtown into `apps/web/public/textures/skyline.webp`, the backdrop strip the live 3D view wraps around the site (`packages/3d/src/Skyline.tsx`; the GLB's `Context_City` boxes are no longer drawn) |
 | `source/tours.py` | Builds every residence interior and the amenities, renders the 360° tour panoramas into `apps/web/public/tours/` |
 | `source/tours.json` | Floor plans + tour stops exported from the website (`pnpm --filter @gsc/web tours:export`), read by `tours.py` |
 | `env/` (git-ignored) | Cached HDR window views (`<residence>.exr`, `sky.exr`, `ground.exr`) rendered from the exterior scene |
 | `textures/*.jpg`, `textures/web/*.jpg` | Seamless travertine, plaster, oak, bronze and teak (2048 px for renders, 512 px baked into the GLB) |
-| `apps/web/public/models/azure-crest.glb` | Output the website loads (~2 MB, no Draco/meshopt decoder needed) |
+| `apps/web/public/models/azure-crest.glb` | Output the website loads, meshopt-compressed (~0.9 MB, ~350 KB gzipped; the decoder ships with three-stdlib) |
 | `previews/` (git-ignored) | Optional Cycles renders for review |
 
 Each tower is a rounded curtain wall: every home's glazing (`<unit meshId>`, the pickable mesh) follows the
@@ -53,6 +54,15 @@ Blender 4.2 LTS (`winget install BlenderFoundation.Blender.LTS.4.2`), then from 
 
 Drop `--preview ...` to skip rendering. Takes about 5 seconds to export and ~10 s per preview on an RTX 3050.
 
+Then compress the export (3.5 MB → 0.9 MB; positions stay within ~1 cm, normals within ~1°):
+
+```powershell
+npx -y @gltf-transform/cli@4.5.1 meshopt apps/web/public/models/azure-crest.glb apps/web/public/models/azure-crest.glb --level high --quantize-position 16 --quantize-normal 12 --vertex-layout separate
+```
+
+The site also loads an uncompressed export (TowerModel bakes each node's decode transform into plain float
+geometry either way), so skipping this step only costs download size.
+
 ## 360° tours
 
 The tours are rendered, not modelled by hand: `tours.py` builds each residence from the same floor plan the
@@ -88,3 +98,9 @@ on the view side; bearings are clockwise-from-above with +90° = plan +x (see `b
   Static parts are merged per material, plus 152 unit meshes. `TowerModel` uses mesh geometry only (object
   transforms are ignored), so the script bakes every offset into the mesh data.
 - If the GLB is missing or fails to load, `TowerScene` falls back to procedural boxes from the same layout.
+
+Skyline backdrop (about 1 min on the GPU; keep `LON` / `LAT` / `EYE` in sync with `Skyline.tsx`):
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 4.2\blender.exe" -b --factory-startup -P assets/models/source/skyline.py -- --seed assets/seed/project.json --out apps/web/public/textures/skyline.webp
+```

@@ -43,6 +43,8 @@ html[dir='rtl'] body { font-family: var(--font-arabic), var(--font-sans), system
 .dive-layer { position: absolute; inset: 0; display: block; pointer-events: none; will-change: transform, opacity; }
 .dive-layer img { object-fit: cover; }
 @keyframes cue { 0% { transform: translateY(-100%); } 60%, 100% { transform: translateY(300%); } }
+@keyframes riseIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { [class*='animate-[riseIn'] { animation: none !important; } }
 
 /* 360° tour hotspots (rendered by drei <Html> inside the panorama) */
 .pano-spot {
@@ -121,4 +123,130 @@ html[dir='rtl'] body { font-family: var(--font-arabic), var(--font-sans), system
   .pano-spot-ring::before {
     animation: none;
   }
+}
+
+/* Time-of-day slider: the track runs dawn → day → sunset → night; the thumb is a small sun. */
+.tod-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f2b48a 0%, #cfe2f2 22%, #e9eef2 42%, #f5c98a 76%, #c77a5a 83%, #2b3550 92%, #141a28 100%);
+  outline: none;
+  cursor: pointer;
+}
+.tod-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff4dc;
+  border: 2px solid #e7bc6a;
+  box-shadow: 0 0 0 4px rgba(231, 188, 106, 0.25), 0 0 14px rgba(255, 214, 150, 0.8);
+}
+.tod-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff4dc;
+  border: 2px solid #e7bc6a;
+  box-shadow: 0 0 0 4px rgba(231, 188, 106, 0.25), 0 0 14px rgba(255, 214, 150, 0.8);
+}
+.tod-range:focus-visible {
+  box-shadow: 0 0 0 3px rgba(231, 188, 106, 0.5);
+}
+/* RTL: the native range already runs right-to-left (sunrise on the right); flip the track with it. */
+[dir='rtl'] .tod-range {
+  background: linear-gradient(270deg, #f2b48a 0%, #cfe2f2 22%, #e9eef2 42%, #f5c98a 76%, #c77a5a 83%, #2b3550 92%, #141a28 100%);
+}
+
+/* ======================================================================
+   Motion kit (features/site/motion.tsx). Transform / opacity / clip-path only.
+   ====================================================================== */
+
+/* SplitWords: each word rises from behind its own mask. The parent keeps .reveal for the observer only. */
+.reveal.reveal-split { opacity: 1; transform: none; }
+.sw { display: inline-block; overflow: hidden; vertical-align: top; padding: 0.06em 0.08em 0.14em; margin: -0.06em -0.08em -0.14em; }
+.sw > span { display: inline-block; transform: translate3d(0, 112%, 0); transition: transform 1.25s cubic-bezier(0.22, 1, 0.36, 1); }
+.reveal-split.is-in .sw > span { transform: none; }
+
+/* ScrollWords: --p (0..1, set by useScrollFx) lights the words in reading order. Default: fully lit. */
+.scrub-word { opacity: clamp(0.16, calc(var(--p, 1) * (var(--n) + 3) - var(--i)), 1); transition: opacity 0.25s linear; }
+
+/* Section label hairline draws in after the label appears. */
+.reveal .label-line { transform: scaleX(0); transform-origin: left; transition: transform 1.2s 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+[dir='rtl'] .reveal .label-line { transform-origin: right; }
+.reveal.is-in .label-line { transform: none; }
+
+/* Image unveil: the frame opens from a smaller rounded window while the photo settles from a slight zoom. */
+.reveal-img { --r: 22px; clip-path: inset(12% 7% 0 7% round var(--r)); transition: clip-path 1.7s cubic-bezier(0.7, 0, 0.2, 1); }
+.reveal-img img { scale: 1.2; transition: scale 2.4s cubic-bezier(0.22, 1, 0.36, 1); }
+.reveal-img.is-in { clip-path: inset(0 0 0 0 round var(--r)); }
+.reveal-img.is-in img { scale: 1; }
+
+/* Payment-plan split bar: the before-handover share draws in when its card is revealed. */
+.plan-bar > span { width: var(--pre); transform: scaleX(0); transform-origin: left; transition: transform 1.6s 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+[dir='rtl'] .plan-bar > span { transform-origin: right; }
+.reveal.is-in .plan-bar > span { transform: none; }
+
+/* Hairline outlined display type. */
+.text-outline { color: transparent; -webkit-text-stroke: 1px var(--stroke, currentColor); }
+.marquee { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
+.marquee-track { display: flex; width: max-content; animation: marquee var(--dur, 70s) linear infinite; }
+.marquee:hover .marquee-track { animation-play-state: paused; }
+[dir='rtl'] .marquee-track { animation-name: marquee-rtl; }
+@keyframes marquee { to { transform: translate3d(-50%, 0, 0); } }
+@keyframes marquee-rtl { to { transform: translate3d(50%, 0, 0); } }
+
+.seal-spin { animation: seal-spin 38s linear infinite; }
+@keyframes seal-spin { to { transform: rotate(360deg); } }
+
+/* Gold light sweep across the primary button on hover. */
+.btn-luxe { position: relative; overflow: hidden; isolation: isolate; }
+.btn-luxe::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(105deg, transparent 30%, rgba(255, 252, 244, 0.6) 50%, transparent 70%); transform: translateX(-120%); transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+.btn-luxe:hover::after, .btn-luxe:focus-visible::after { transform: translateX(120%); }
+
+/* Fine film grain over dark sections (static, painted once). */
+.grain { position: relative; isolation: isolate; }
+.grain::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0.07; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
+/* ---- Hero ornaments: the wordmark the towers rise through, and the text ring around them ----
+   Positions are fractions of the render frame (cqw = 1% of the frame's width), so they stay locked to the
+   towers at any viewport. Landscape towers span x 0.30–0.68 (the taller crown tops out at y 0.17). */
+.dive-frame { container-type: inline-size; }
+.hero-orn { --wm-size: min(10.8cqw, 11.2vw); --wm-bottom: 72.6%; --ring-x: 48.6%; --ring-y: 64%; --ring-r: 23cqw; --ring-font: 1.08cqw; --ring-tilt: -9deg; --ring-persp: 150cqw; --sub-size: 2.3cqw; }
+@media (max-aspect-ratio: 1/1) {
+  .hero-orn { --wm-size: min(21cqw, 23vw); --wm-bottom: 64.5%; --ring-x: 47.5%; --ring-y: 57%; --ring-r: 38cqw; --ring-font: 2.3cqw; --ring-tilt: -8deg; --ring-persp: 220cqw; --sub-size: 5.6cqw; }
+}
+.hero-wordmark { position: absolute; inset-inline: 0; bottom: var(--wm-bottom); translate: 0 var(--wm-push, 0px); text-align: center; white-space: nowrap; font-family: var(--font-display), Georgia, serif; font-weight: 300; font-size: var(--wm-size); line-height: 0.86; letter-spacing: 0.035em; }
+@media (max-aspect-ratio: 1/1) { .hero-wordmark .wm-word { display: block; } }
+.wm-l { display: inline-block; overflow: hidden; padding: 0.1em 0.015em 0.02em; margin: -0.1em -0.015em -0.02em; vertical-align: bottom; }
+.wm-l > span { display: inline-block; transform: translate3d(0, 108%, 0); transition: transform 1.6s cubic-bezier(0.22, 1, 0.36, 1); transition-delay: var(--d, 0ms); }
+.hero-ready .wm-l > span { transform: none; }
+.hero-wordmark.is-solid .wm-l > span { color: transparent; background: linear-gradient(180deg, #fffaf1 0%, #f3e6cf 55%, #dcc39a 100%); -webkit-background-clip: text; background-clip: text; }
+.hero-wordmark.is-line .wm-l > span { color: transparent; -webkit-text-stroke: 1px rgba(255, 248, 236, 0.72); }
+.hero-sub { position: absolute; inset-inline: 0; top: calc(100% - var(--wm-bottom) + 0.6cqw); translate: 0 var(--wm-push, 0px); text-align: center; font-family: var(--font-display), Georgia, serif; font-style: italic; font-weight: 300; font-size: var(--sub-size); letter-spacing: 0.06em; color: #f3e6cf; opacity: 0; transition: opacity 1.6s 1.3s cubic-bezier(0.22, 1, 0.36, 1); text-shadow: 0 1px 16px rgba(8, 14, 22, 0.35); }
+.hero-ready .hero-sub { opacity: 1; }
+
+.hero-ring { position: absolute; left: var(--ring-x); top: var(--ring-y); width: calc(var(--ring-r) * 2.3); height: calc(var(--ring-r) * 0.9); translate: -50% -50%; perspective: var(--ring-persp); opacity: 0; transition: opacity 2s 1.1s ease;
+  /* letters turning edge-on at the ends of the ellipse dissolve instead of crowding */
+  -webkit-mask-image: linear-gradient(90deg, transparent 4%, #000 20%, #000 80%, transparent 96%); mask-image: linear-gradient(90deg, transparent 4%, #000 20%, #000 80%, transparent 96%); }
+.hero-ready .hero-ring { opacity: 1; }
+.hero-ring-tilt, .hero-ring-spin { position: absolute; left: 50%; top: 50%; transform-style: preserve-3d; }
+.hero-ring-spin { left: 0; top: 0; }
+.hero-ring-tilt { transform: rotateX(var(--ring-tilt)); }
+.hero-ring-spin { animation: ring-spin 110s linear infinite; }
+.hero-ring-char { position: absolute; left: 0; top: 0; font-family: var(--font-sans), system-ui, sans-serif; font-size: var(--ring-font); font-weight: 500; line-height: 1; color: #f8efe0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  transform: rotateY(calc(var(--i) * var(--step))) translateZ(var(--ring-r)) translate(-50%, -50%); text-shadow: 0 0 12px rgba(8, 14, 22, 0.35); }
+.hero-ring.is-back .hero-ring-char { color: rgba(248, 239, 224, 0.5); transform: rotateY(calc(var(--i) * var(--step))) translateZ(var(--ring-r)) rotateY(180deg) translate(-50%, -50%); }
+@keyframes ring-spin { from { transform: rotateY(0deg); } to { transform: rotateY(-360deg); } }
+.hero-still .hero-ring-spin { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sw > span, .wm-l > span { transform: none !important; transition: none !important; }
+  .reveal-img, .reveal-img img { clip-path: none !important; scale: 1 !important; transition: none !important; }
+  .marquee-track, .seal-spin, .hero-ring-spin { animation: none !important; }
+  .scrub-word { opacity: 1 !important; }
+  .hero-sub, .hero-ring { opacity: 1; transition: none; }
 }

@@ -12,6 +12,9 @@ export interface UnitBox {
  * 1 unit = 1 floor; sea faces -z; unit positions 01/02 are on the sea side.
  */
 export const FLOOR_H = 1;
+
+/** The tower GLB (apps/web/public), here so pages can start downloading it before three.js has loaded. */
+export const MODEL_URL = '/models/azure-crest.glb';
 /** Towers start on top of the 2-unit-high podium. */
 const PODIUM_TOP = 2;
 export const BUILDING_OFFSET: Record<string, number> = { T1: -8, T2: 8 };
