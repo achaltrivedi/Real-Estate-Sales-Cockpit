@@ -189,6 +189,9 @@ html[dir='rtl'] body { font-family: var(--font-arabic), var(--font-sans), system
 [dir='rtl'] .plan-bar > span { transform-origin: right; }
 .reveal.is-in .plan-bar > span { transform: none; }
 
+/* Pinned gallery stage: clip (not hidden) so focusing an off-screen card can't scroll it sideways. */
+.pin-stage { overflow: hidden; overflow: clip; }
+
 /* Hairline outlined display type. */
 .text-outline { color: transparent; -webkit-text-stroke: 1px var(--stroke, currentColor); }
 .marquee { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }

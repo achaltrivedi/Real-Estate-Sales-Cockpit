@@ -18,6 +18,12 @@ export interface ChatState {
   unit?: UnitContext;
   showViewingPicker: boolean;
   viewing?: Viewing;
+  /**
+   * Bumped by every local change to the thread (start, send, reply, handoff, booking, failure). A background
+   * sync carries the version it was requested at and is dropped if the thread changed while it was in flight,
+   * so a stale fetch can never wipe out messages that arrived in the meantime.
+   */
+  version: number;
 }
 
 export const initialChatState: ChatState = {
@@ -27,6 +33,7 @@ export const initialChatState: ChatState = {
   messages: [],
   sending: false,
   showViewingPicker: false,
+  version: 0,
 };
 
 export type ChatAction =
@@ -37,7 +44,7 @@ export type ChatAction =
   | { type: 'send'; message: Message }
   | { type: 'received'; tempId: string; response: SendMessageResponse }
   | { type: 'handoff'; conversation: Conversation }
-  | { type: 'synced'; conversation: Conversation }
+  | { type: 'synced'; conversation: Conversation; version: number }
   | { type: 'showViewingPicker'; show: boolean }
   | { type: 'viewingBooked'; viewing: Viewing; confirmation: Message }
   | { type: 'failed'; error: NonNullable<ChatState['error']>; tempId?: string };
@@ -54,6 +61,7 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
     case 'started':
       return {
         ...s,
+        version: s.version + 1,
         phase: 'chatting',
         lead: a.lead,
         conversationId: a.conversation.id,
@@ -62,10 +70,11 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
         qualification: a.lead.qualification,
       };
     case 'send':
-      return { ...s, sending: true, error: undefined, showViewingPicker: false, messages: [...s.messages, a.message] };
+      return { ...s, version: s.version + 1, sending: true, error: undefined, showViewingPicker: false, messages: [...s.messages, a.message] };
     case 'received':
       return {
         ...s,
+        version: s.version + 1,
         sending: false,
         status: a.response.status,
         qualification: a.response.qualification,
@@ -73,10 +82,10 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
         messages: [...s.messages.filter((m) => m.id !== a.tempId), ...a.response.messages],
       };
     case 'handoff':
-      return { ...s, status: a.conversation.status, messages: a.conversation.messages, showViewingPicker: false };
+      return { ...s, version: s.version + 1, status: a.conversation.status, messages: a.conversation.messages, showViewingPicker: false };
     case 'synced': {
       // A periodic re-fetch: brings in what a salesperson wrote from the dashboard (human takeover).
-      if (a.conversation.id !== s.conversationId) return s;
+      if (a.conversation.id !== s.conversationId || a.version !== s.version) return s;
       const messages = mergeSynced(s.messages, a.conversation.messages);
       if (a.conversation.status === s.status && messages === s.messages) return s;
       return { ...s, status: a.conversation.status, messages };
@@ -84,10 +93,11 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
     case 'showViewingPicker':
       return { ...s, showViewingPicker: a.show };
     case 'viewingBooked':
-      return { ...s, viewing: a.viewing, showViewingPicker: false, messages: [...s.messages, a.confirmation] };
+      return { ...s, version: s.version + 1, viewing: a.viewing, showViewingPicker: false, messages: [...s.messages, a.confirmation] };
     case 'failed':
       return {
         ...s,
+        version: s.version + 1,
         sending: false,
         error: a.error,
         phase: a.error === 'start' ? 'intro' : s.phase,

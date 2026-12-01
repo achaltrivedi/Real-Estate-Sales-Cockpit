@@ -87,6 +87,7 @@ export function CinematicHero({ eyebrow }: { eyebrow?: string }) {
   const t = useTranslations('hero');
   const track = useRef<HTMLElement>(null);
   const frame = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const portal = useRef<HTMLDivElement>(null);
   const els = useRef<Record<string, HTMLElement | null>>({});
   const intro = useRef<HTMLDivElement>(null);
@@ -143,7 +144,7 @@ export function CinematicHero({ eyebrow }: { eyebrow?: string }) {
       const orn = { ...s.towers, o: clamp01(1 - u / 0.15) };
       set('ornBack', orn);
       set('ornFront', orn);
-      track.current?.classList.toggle('hero-still', orn.o <= 0);
+      stage.current?.classList.toggle('hero-still', orn.o <= 0); // on a node whose className React never rewrites
       set('mid', s.mid);
       set('fgL', s.fgLeft, '25% 100%');
       set('fgR', s.fgRight, '75% 100%');
@@ -229,7 +230,7 @@ export function CinematicHero({ eyebrow }: { eyebrow?: string }) {
       ref={track}
       className={`dive-track relative bg-night ${ready ? 'hero-ready' : ''}`}
       style={{ height: still ? '100svh' : '420svh' }} aria-label={t('aria')}>
-      <div className="sticky top-0 h-[100svh] overflow-hidden">
+      <div ref={stage} className="sticky top-0 h-[100svh] overflow-hidden">
         <div className={`absolute inset-0 transition-opacity duration-[1200ms] ease-luxe ${ready ? 'opacity-100' : 'opacity-0'}`}>
           {/* Shot A: across the lagoon */}
           <div ref={frame} className="dive-frame">

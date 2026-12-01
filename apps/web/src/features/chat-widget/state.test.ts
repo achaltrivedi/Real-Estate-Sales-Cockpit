@@ -74,6 +74,7 @@ describe('chat state', () => {
     let s = chatReducer(initialChatState, { type: 'started', lead, conversation });
     s = chatReducer(s, {
       type: 'synced',
+      version: s.version,
       conversation: {
         ...conversation,
         status: 'human',
@@ -91,9 +92,28 @@ describe('chat state', () => {
     const local = msg({ id: 'local_v', role: 'system', createdAt: '2026-11-27T10:03:00Z' });
     const server = [...conversation.messages, msg({ id: 'a1', role: 'agent', createdAt: '2026-11-27T10:04:00Z' })];
     expect(mergeSynced([...s.messages, local], server).map((m) => m.id)).toEqual(['g', 'local_v', 'a1', 'tmp_1']);
-    const same = chatReducer(s, { type: 'synced', conversation });
+    const same = chatReducer(s, { type: 'synced', conversation, version: s.version });
     expect(same).toBe(s);
-    expect(chatReducer(s, { type: 'synced', conversation: { ...conversation, id: 'other', status: 'human' } })).toBe(s);
+    expect(chatReducer(s, { type: 'synced', version: s.version, conversation: { ...conversation, id: 'other', status: 'human' } })).toBe(s);
+  });
+
+  it('ignores a sync that was requested before the latest send came back', () => {
+    let s = chatReducer(initialChatState, { type: 'started', lead, conversation });
+    const asked = s.version; // background fetch goes out here, with the pre-send thread
+    s = chatReducer(s, { type: 'send', message: msg({ id: 'tmp_1', role: 'buyer', createdAt: '2026-11-27T10:06:00Z' }) });
+    s = chatReducer(s, {
+      type: 'received',
+      tempId: 'tmp_1',
+      response: {
+        status: 'bot',
+        qualification: lead.qualification,
+        messages: [msg({ id: 'b1', role: 'buyer', createdAt: '2026-11-27T10:06:00Z' }), msg({ id: 'r1', role: 'assistant', createdAt: '2026-11-27T10:06:01Z' })],
+      } as never,
+    });
+    // ...and resolves now, without b1/r1: the thread must stay as it is.
+    const after = chatReducer(s, { type: 'synced', conversation, version: asked });
+    expect(after).toBe(s);
+    expect(after.messages.map((m) => m.id)).toEqual(['g', 'b1', 'r1']);
   });
 
   it('polls faster during a takeover and not at all when closed', () => {

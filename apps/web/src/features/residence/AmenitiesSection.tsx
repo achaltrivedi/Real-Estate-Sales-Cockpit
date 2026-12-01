@@ -189,14 +189,27 @@ function PinnedGallery() {
       update();
     };
 
+    // Keyboard: tabbing onto a card that is off-screen scrolls the page to where the glide shows it (the stage is
+    // overflow: clip, so the browser can't scroll it sideways itself and knock the cards out of step).
+    const onFocus = (e: FocusEvent) => {
+      const item = (e.target as HTMLElement).closest<HTMLElement>('li');
+      if (!item || !distance) return;
+      const x = window.innerWidth / 2 - tr.offsetLeft - item.offsetLeft - item.offsetWidth / 2;
+      const p = Math.min(1, Math.max(0, (rtl ? x : -x) / distance));
+      const top = sec.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo({ top: top + p * (sec.offsetHeight - window.innerHeight) });
+    };
+
     measure();
     void document.fonts?.ready.then(measure);
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', measure);
+    tr.addEventListener('focusin', onFocus);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', measure);
+      tr.removeEventListener('focusin', onFocus);
       sec.style.height = '';
     };
   }, [n]);
@@ -206,7 +219,7 @@ function PinnedGallery() {
 
   return (
     <section ref={section} id="amenities" className="grain relative bg-night text-ivory">
-      <div className="sticky top-0 flex h-[100svh] flex-col justify-center overflow-hidden pt-24">
+      <div className="pin-stage sticky top-0 flex h-[100svh] flex-col justify-center pt-24">
         <ul ref={track} className="relative z-[2] flex w-max items-center gap-8 ps-[max(2rem,calc((100vw-80rem)/2+2rem))] pe-[12vw] xl:gap-10">
           <li className="w-[min(30rem,34vw)] shrink-0 pe-6">
             <Heading />

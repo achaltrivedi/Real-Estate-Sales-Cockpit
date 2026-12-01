@@ -92,7 +92,11 @@ export function CountUp({ value, format, duration = 1800 }: { value: number; for
         const t0 = performance.now();
         const step = (now: number) => {
           const k = easeOutExpo(Math.min(1, (now - t0) / duration));
-          el.textContent = format(Math.round(value * k));
+          // Update the existing text node in place: replacing it (textContent) is a childList mutation, which
+          // would make the reveal observer rescan the page every frame.
+          const text = format(Math.round(value * k));
+          if (el.firstChild?.nodeType === Node.TEXT_NODE) (el.firstChild as Text).data = text;
+          else el.textContent = text;
           if (k < 1) raf = requestAnimationFrame(step);
           else {
             done.current = true;

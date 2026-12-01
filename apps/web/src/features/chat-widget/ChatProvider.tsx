@@ -2,7 +2,7 @@
 
 import type { Locale, Message } from '@gsc/contracts';
 import { useLocale, useTranslations } from 'next-intl';
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { PROJECT_ID, api } from '@/lib/api';
 import { ChatWidget } from './ChatWidget';
 import { chatReducer, initialChatState, syncIntervalMs, type UnitContext } from './state';
@@ -126,14 +126,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const every = syncIntervalMs(state);
   const conversationId = state.conversationId;
   const sending = state.sending;
+  const version = useRef(state.version);
+  version.current = state.version;
   useEffect(() => {
     if (!every || !conversationId) return;
     let stopped = false;
     const sync = async () => {
       if (document.visibilityState === 'hidden') return;
       try {
+        const asked = version.current; // the reducer drops this reply if the thread changed meanwhile
         const conversation = await api('getConversation', { params: { id: conversationId } });
-        if (!stopped) dispatch({ type: 'synced', conversation });
+        if (!stopped) dispatch({ type: 'synced', conversation, version: asked });
       } catch {
         // offline / API restarting: try again on the next tick
       }
