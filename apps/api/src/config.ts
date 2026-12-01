@@ -82,6 +82,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       'STAFF_API_TOKEN is required in production (the dashboard endpoints expose lead data)',
     );
 
+  if (nodeEnv === 'production' && e.MESSAGING_CHANNEL === 'whatsapp') {
+    const missing = (['WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN'] as const).filter(
+      (k) => !e[k],
+    );
+    if (missing.length)
+      throw new ConfigError(
+        `MESSAGING_CHANNEL=whatsapp in production needs ${missing.join(' and ')} (unsigned webhooks could be forged)`,
+      );
+  }
+
   const quietHours = e.QUIET_HOURS ?? '22:00-08:00';
   const timeZone = e.TIMEZONE ?? 'Asia/Dubai';
   let followUpDelaysMs: number[];

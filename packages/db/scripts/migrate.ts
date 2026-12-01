@@ -1,8 +1,10 @@
-// pnpm --filter @gsc/db migrate   (needs `pnpm db:up` + DATABASE_URL)
-import { createDb, DEFAULT_DATABASE_URL } from '../src/client';
+// pnpm --filter @gsc/db migrate   (DATABASE_URL from the shell or the repo-root .env; local: `pnpm db:up` first)
+import { createDb, DEFAULT_DATABASE_URL, describeDatabaseUrl } from '../src/client';
 import { migrateDb } from '../src/migrate';
 
-const handle = createDb(process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL, { max: 1 });
+const url = process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL;
+console.log(`→ migrating ${describeDatabaseUrl(url)}`);
+const handle = createDb(url, { max: 1 });
 try {
   await migrateDb(handle);
   console.log('✓ migrations applied');

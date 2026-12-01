@@ -20,10 +20,27 @@ describe('loadConfig', () => {
     ).toMatchObject({ port: 4000, dataDriver: 'memory' });
   });
 
-  it("listens on the host's PORT (Render), with API_PORT taking precedence", () => {
+  it('listens on the host-provided PORT unless API_PORT is set', () => {
     expect(loadConfig({ PORT: '10000' }).port).toBe(10000);
     expect(loadConfig({ PORT: '10000', API_PORT: '4100' }).port).toBe(4100);
-    expect(() => loadConfig({ PORT: 'eighty' })).toThrow(ConfigError);
+    expect(() => loadConfig({ PORT: 'x' })).toThrow(/PORT/);
+  });
+
+  it('refuses unsigned WhatsApp webhooks in production', () => {
+    const prod = {
+      NODE_ENV: 'production',
+      STAFF_API_TOKEN: TOKEN,
+      MESSAGING_CHANNEL: 'whatsapp',
+    } as const;
+    expect(() => loadConfig(prod)).toThrow(/WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN/);
+    expect(() => loadConfig({ ...prod, WHATSAPP_APP_SECRET: 's' })).toThrow(
+      /WHATSAPP_VERIFY_TOKEN/,
+    );
+    expect(
+      loadConfig({ ...prod, WHATSAPP_APP_SECRET: 's', WHATSAPP_VERIFY_TOKEN: 'v' })
+        .whatsappAppSecret,
+    ).toBe('s');
+    expect(() => loadConfig({ MESSAGING_CHANNEL: 'whatsapp' })).not.toThrow(); // local dev
   });
 
   it('is silent under test and closed by default in production', () => {

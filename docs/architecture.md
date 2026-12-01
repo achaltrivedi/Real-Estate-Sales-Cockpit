@@ -70,3 +70,11 @@
 - **Human takeover**: `POST /conversations/:id/agent-messages` sets the conversation to `human` (bot quiet, follow-ups cancelled), assigns the lead to the writer if unowned, and delivers over WhatsApp when the buyer is there (409 outside the 24h window or after opt-out) or into the widget conversation. `PATCH /conversations/:id` hands back to the bot (nurture resumes if still useful) or closes.
 - **Site visits**: `PATCH /viewings/:id` moves the lead: done → `viewed`; last booked visit no-show / cancelled → back to `qualified`; re-booked → `viewing_booked`.
 - **Agent view**: "Viewing as" (a cookie) filters leads (`GET /leads?assignedToId=`) and visits (`GET /viewings?salespersonId=`) and is the author of replies and notes. It is a convenience, not per-agent security: everyone signs in with the team password.
+
+## Deployment (Phase 4)
+
+- **Hosts**: API on Render (free web service, `render.yaml`, Singapore), website and dashboard on Vercel (two projects from one repo), Postgres on Supabase (session pooler). Step by step: [deploy.md](deploy.md).
+- **Environment separation**: `.env` is local-only and defaults to mocks; production values live in the host dashboards. Production refuses unsafe configs at boot: no `STAFF_API_TOKEN`, or WhatsApp without `WHATSAPP_APP_SECRET` / `WHATSAPP_VERIFY_TOKEN`. A hosted dashboard without `DASHBOARD_PASSWORD` locks itself.
+- **Database exposure**: every table has row-level security on (migration `0003`), so Supabase's public Data API returns nothing; the API connects as the owner and bypasses it.
+- **Live feed on serverless**: the dashboard's SSE proxy ends each stream after ~55s (under Vercel's 60s cap); the browser reconnects and refreshes once, and hidden tabs disconnect.
+- **Checks**: `pnpm e2e` (Playwright, CI job `e2e`) runs the demo on the mock stack; `pnpm smoke` checks a live deployment and is itself run in CI against the local stack.

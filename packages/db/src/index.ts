@@ -1,6 +1,7 @@
 export * as schema from './schema';
 export {
   createDb,
+  describeDatabaseUrl,
   DEFAULT_DATABASE_URL,
   usesTransactionPooler,
   type Db,

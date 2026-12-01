@@ -42,6 +42,17 @@ describe('@gsc/db', () => {
     }
   });
 
+  it('turns on row-level security for every table (closes the Supabase Data API)', async () => {
+    const r = await h.db.execute<{ relname: string }>(
+      sql`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`,
+    );
+    const open = (
+      Array.isArray(r) ? r : (r as unknown as { rows: { relname: string }[] }).rows
+    ).map((x) => x.relname);
+    expect(open).toEqual([]);
+  });
+
   it('seeds idempotently and re-seeding applies edits to project.json', async () => {
     const seed = loadSeed();
     await seedDatabase(h.db, seed);
@@ -75,5 +86,17 @@ describe('usesTransactionPooler', () => {
       usesTransactionPooler('postgresql://u:p@aws-0-eu.pooler.supabase.com:5432/postgres'),
     ).toBe(false);
     expect(usesTransactionPooler('not a url')).toBe(false);
+  });
+});
+
+describe('describeDatabaseUrl', () => {
+  it('never includes the credentials', async () => {
+    const { describeDatabaseUrl } = await import('./client');
+    const out = describeDatabaseUrl(
+      'postgresql://postgres.abc:s3cretPw@aws-0-x.pooler.supabase.com:5432/postgres?sslmode=require',
+    );
+    expect(out).toBe('aws-0-x.pooler.supabase.com:5432/postgres');
+    expect(out).not.toContain('s3cretPw');
+    expect(describeDatabaseUrl('nope')).toBe('(invalid DATABASE_URL)');
   });
 });

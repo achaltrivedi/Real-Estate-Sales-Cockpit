@@ -25,3 +25,7 @@ assets/source-images/
 assets/models/env/
 # CC0 furniture models + materials for the tour renders (re-download with assets/models/source/fetch_assets.py)
 assets/models/library/
+
+# Playwright output
+e2e/test-results/
+e2e/playwright-report/

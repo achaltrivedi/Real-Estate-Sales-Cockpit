@@ -27,9 +27,9 @@ Postgres tests run in-process on PGlite, so `pnpm test` never needs Docker.
 
 ### Supabase (free tier)
 
-1. Create a project at supabase.com → **Project Settings → Database → Connection string → Session pooler**.
+1. Create a project at supabase.com → **Connect** (top bar) → Connection String → Type URI, Method **Session pooler**.
 2. In `.env`: `DATA_DRIVER=postgres` and `DATABASE_URL=<that string>?sslmode=require` (the transaction pooler on port 6543 also works; prepared statements are switched off for it automatically).
-3. `pnpm --filter @gsc/db migrate && pnpm --filter @gsc/db seed`, then `pnpm dev:b`.
+3. `pnpm db:setup` (migrations + seed, reads `.env`), then `pnpm dev:b`.
 
 Follow-up reminders use the same database (ADR 0002), so no Redis is needed anywhere.
 
@@ -38,6 +38,10 @@ Follow-up reminders use the same database (ADR 0002), so no Redis is needed anyw
 - `LLM_PROVIDER=openai`, `LLM_API_KEY=sk-…` (default model `gpt-4o-mini`; only free-text messages call it, quick replies don't). Set a spending limit in the OpenAI dashboard.
 - Try the WhatsApp flow locally without Meta: POST a Cloud-API-shaped body to `/webhooks/whatsapp` (see `apps/api/src/whatsapp-flow.test.ts`); replies land in the mock outbox and the conversation.
 - `FOLLOW_UP_DELAYS=1m,3m` makes reminders visible during a live demo.
+
+### Deploy (free: Supabase + Render + Vercel + Meta test number)
+
+Step by step, with the table of which variable goes on which host: [docs/deploy.md](docs/deploy.md). The API is a Render Blueprint (`render.yaml`); website and dashboard are two Vercel projects (root directories `apps/web` and `apps/dashboard`). After a deploy: `pnpm smoke`.
 
 ### Sales dashboard (:3001)
 
@@ -50,6 +54,9 @@ Sign-in: set `DASHBOARD_PASSWORD` (one team password) and `STAFF_API_TOKEN` (24+
 | `pnpm dev:a` | web + api (Dev A loop) |
 | `pnpm dev:b` | api + dashboard (Dev B loop) |
 | `pnpm test` / `pnpm typecheck` / `pnpm build` | all workspaces via Turborepo |
+| `pnpm e2e` | Playwright: the demo flow (website chat → dashboard takeover) on the mock stack, ports 4300/3300/3301 |
+| `pnpm smoke` | post-deploy checks against `API_URL` (+ `WEB_URL`, `DASHBOARD_URL`, tokens); see docs/deploy.md |
+| `pnpm db:setup` | migrate + seed the database in `DATABASE_URL` |
 | `pnpm check:boundaries` | fails if a workspace imports across lanes |
 | `pnpm openapi` | regenerate `packages/contracts/openapi.json` |
 | `pnpm mock:prism` | pure OpenAPI mock on :4010 |

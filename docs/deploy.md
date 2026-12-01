@@ -1,53 +1,168 @@
-# Deploying the demo
+# Deploying the demo (free tier)
 
-| Part | Host | Root directory |
-| --- | --- | --- |
-| Engine (`apps/api`) | Render (web service, `render.yaml`) | repo root |
-| Website (`apps/web`) | Vercel project 1 | `apps/web` |
-| Dashboard (`apps/dashboard`) | Vercel project 2 | `apps/dashboard` |
+```
+ buyer's browser ──► Vercel: website (apps/web) ──────────────┐
+                                                               ▼
+ sales team ─────► Vercel: dashboard (apps/dashboard) ──► Render: API (apps/api) ──► Supabase Postgres
+                    (server-side staff token)                ▲        │
+ buyer's WhatsApp ──► Meta Cloud API ── webhook ─────────────┘        └──► OpenAI (gpt-4o-mini)
+```
 
-Deploy the engine first: both Vercel projects need its URL.
+Everything here runs on free plans. OpenAI costs about a cent per demo conversation.
 
-## 1. Engine on Render
+## Environments
 
-1. Render → **New → Blueprint** → this repository. It reads `render.yaml`.
-2. Fill `CORS_ORIGINS` once the website has a URL (step 2), e.g. `https://azure-crest.vercel.app`. Add the custom
-   domain too if there is one; there are no wildcards, so Vercel preview URLs are not allowed unless listed.
-3. Check `https://<service>.onrender.com/health` returns `{"ok":true,...}`.
-4. Copy the generated `STAFF_API_TOKEN` (Environment tab) for the dashboard.
+|                            | Local (`pnpm dev`)                                     | Production (hosted demo)                                                                                                       |
+| -------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Where variables live       | repo-root `.env` (git-ignored, copy of `.env.example`) | host dashboards only: Render, Vercel, never in git                                                                             |
+| Store                      | `memory` (seeded on boot)                              | `postgres` on Supabase                                                                                                         |
+| AI / WhatsApp / CRM        | `mock` / `mock` / `mock`                               | `openai` / `whatsapp` (or `mock` until Meta is set up) / `mock`                                                                |
+| Dashboard sign-in          | open when `DASHBOARD_PASSWORD` is empty                | required: a hosted dashboard without a password **locks itself** (503)                                                         |
+| Staff API token            | optional                                               | required: the API refuses to start without it                                                                                  |
+| WhatsApp webhook signature | optional                                               | required when `MESSAGING_CHANNEL=whatsapp`: the API refuses to start without `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` |
 
-Notes:
-- The free plan sleeps after 15 minutes idle; the first visitor then waits ~30-60 s for prices, plans and the 3D
-  explorer data. Before a demo or a launch post, open `/health` once, or use the Starter plan (always on).
-- The in-memory store resets on every restart and deploy (leads from the chat disappear). For persistent leads set
-  `DATA_DRIVER=postgres` and `DATABASE_URL` (see `.env.example`), then run the migrations and seed once.
-- The API has no rate limiting; keep `LLM_PROVIDER=mock` while the demo is public.
+Use **separate secrets per environment**: never reuse a production token in `.env`.
 
-## 2. Website on Vercel
+## Variables: where each one goes
 
-1. **Add New → Project** → this repository. Root Directory: `apps/web`. Framework: Next.js (detected).
-   Leave "Include files outside the root directory" on (the app imports `packages/*`).
-2. Environment variables (Production and Preview):
-   - `NEXT_PUBLIC_API_URL` = `https://<service>.onrender.com`
-   - `NEXT_PUBLIC_DEFAULT_PROJECT_ID` = `prj_azure_crest`
-   - optional `NEXT_PUBLIC_SITE_URL` = the custom domain, for link previews (defaults to the Vercel production URL)
-3. Deploy, then put its URL into the engine's `CORS_ORIGINS` (Render redeploys on save).
+| Variable                         | Render (API)                         | Vercel: website   | Vercel: dashboard | Notes                                              |
+| -------------------------------- | ------------------------------------ | ----------------- | ----------------- | -------------------------------------------------- |
+| `DATABASE_URL`                   | ✅ secret                            |                   |                   | Supabase session pooler + `?sslmode=require`       |
+| `DATA_DRIVER`                    | `postgres` (blueprint)               |                   |                   |                                                    |
+| `STAFF_API_TOKEN`                | ✅ generated by Render               |                   | ✅ **same value** | protects every lead-data endpoint                  |
+| `CORS_ORIGINS`                   | ✅                                   |                   |                   | both Vercel URLs, comma-separated, no trailing `/` |
+| `LLM_PROVIDER` / `LLM_MODEL`     | `openai` / `gpt-4o-mini` (blueprint) |                   |                   |                                                    |
+| `LLM_API_KEY`                    | ✅ secret                            |                   |                   | set a monthly limit in the OpenAI dashboard        |
+| `MESSAGING_CHANNEL`              | ✅ `mock`, then `whatsapp`           |                   |                   |                                                    |
+| `WHATSAPP_TOKEN`                 | ✅ secret                            |                   |                   | permanent system-user token (§5)                   |
+| `WHATSAPP_PHONE_NUMBER_ID`       | ✅                                   |                   |                   | Meta → WhatsApp → API Setup                        |
+| `WHATSAPP_APP_SECRET`            | ✅ secret                            |                   |                   | Meta → App settings → Basic                        |
+| `WHATSAPP_VERIFY_TOKEN`          | ✅ generated by Render               |                   |                   | paste the same value into Meta's webhook form      |
+| `NODE_ENV`, `PORT`               | set by the blueprint / Render        |                   |                   | the API listens on `PORT`                          |
+| `NEXT_PUBLIC_API_URL`            |                                      | ✅ Render URL     | (optional)        | **baked in at build**: redeploy after changing it  |
+| `NEXT_PUBLIC_DEFAULT_PROJECT_ID` |                                      | `prj_azure_crest` |                   |                                                    |
+| `NEXT_PUBLIC_SITE_URL`           |                                      | (optional)        |                   | custom domain for link previews (default: Vercel)  |
+| `API_URL`                        |                                      |                   | ✅ Render URL     | server-side only                                   |
+| `DASHBOARD_PASSWORD`             |                                      |                   | ✅ secret         | one team password; long and random                 |
+| `ENABLE_EXPERIMENTAL_COREPACK`   |                                      | `1`               | `1`               | makes Vercel use the repo's pinned pnpm 10         |
 
-`NEXT_PUBLIC_*` values are baked in at build time: redeploy the website after changing them.
+Everything else has a safe default (see `.env.example`).
 
-## 3. Dashboard on Vercel
+## 1. Supabase (database)
 
-1. A second project from the same repository. Root Directory: `apps/dashboard`.
-2. Environment variables (server-side only, never sent to the browser):
-   - `API_URL` = `https://<service>.onrender.com`
-   - `STAFF_API_TOKEN` = the value Render generated
-   - `DASHBOARD_PASSWORD` = the team password (required; empty means no sign-in)
-   - `DEFAULT_PROJECT_ID` = `prj_azure_crest`
-3. The live feed (`/api/stream`) is a long-lived function; Vercel ends it at the plan's time limit and the browser
-   reconnects by itself.
+1. supabase.com → New project. Pick the region nearest your users (this demo uses Seoul). Store the database password in a password manager.
+2. **Connect** (button in the top bar) → _Connection String_ → Type **URI**, Method **Session pooler**. Do not use "Direct connection", which is IPv6-only and Render can't reach it.
+3. Replace `[YOUR-PASSWORD]`, append `?sslmode=require`, put it in your local `.env` as `DATABASE_URL`.
+4. `pnpm db:setup` runs migrations and the (idempotent) seed against it. It prints the host it is touching, never the password.
 
-## Checks after deploying
+Migration `0003` turns on row-level security for every table. Supabase's Data API (anon key, which is public by design) can then read nothing, while the API connects as the table owner and is unaffected. You can also switch the Data API off entirely: Project Settings → Data API.
 
-- Website: home loads, prices and plans appear (engine awake), the chat replies, `/ar` is right-to-left.
-- Dashboard: sign in, the lead from the chat test appears live.
-- Link preview: paste the website URL into a social post composer and check the image and title.
+## 2. Render (API)
+
+1. render.com → sign in with GitHub → **New → Blueprint** → pick this repo. Render reads `render.yaml`: a free web service `gsc-api` in Singapore, built with pnpm and health-checked on `/health`.
+2. Fill in the prompted values:
+   - `DATABASE_URL`;
+   - `LLM_API_KEY`;
+   - `MESSAGING_CHANNEL=mock` for now;
+   - `CORS_ORIGINS`, which can be left empty until step 3;
+   - the WhatsApp values, which can be left empty until step 5.
+3. When it's live, open `https://<service>.onrender.com/health`. Expect `{"ok":true,"store":"postgres",…}`.
+4. Environment tab: copy `STAFF_API_TOKEN` (for the dashboard) and `WHATSAPP_VERIFY_TOKEN` (for Meta).
+
+Redeploys happen on pushes to `main` that touch the engine (see `buildFilter`), not on landing-page commits.
+
+## 3. Vercel: website (apps/web)
+
+vercel.com → Add New → Project → import the repo:
+
+- **Root Directory** `apps/web`. Framework is detected as Next.js, and the build and install commands stay on their defaults.
+- Variables: `NEXT_PUBLIC_API_URL=<Render URL>`, `NEXT_PUBLIC_DEFAULT_PROJECT_ID=prj_azure_crest`, `ENABLE_EXPERIMENTAL_COREPACK=1`.
+- Pages are prerendered at build time and served from Vercel's CDN. Link previews (Open Graph / Twitter) use
+  `app/opengraph-image.jpg` with the production domain; set `NEXT_PUBLIC_SITE_URL` if the demo lives on a custom
+  domain. Check the preview by pasting the URL into a social post composer.
+
+## 4. Vercel: dashboard (apps/dashboard)
+
+Import the repo **a second time**:
+
+- **Root Directory** `apps/dashboard`. `apps/dashboard/vercel.json` pins its functions to Singapore (`sin1`), next to the API.
+- Variables: `API_URL=<Render URL>`, `STAFF_API_TOKEN=<from Render>`, `DASHBOARD_PASSWORD=<strong password>`, `ENABLE_EXPERIMENTAL_COREPACK=1`.
+
+Then back on Render, set `CORS_ORIGINS=https://<website>.vercel.app,https://<dashboard>.vercel.app`.
+
+**Live updates on Vercel.** Serverless functions can't hold a stream open for long, so the dashboard's `/api/stream` proxy ends each stream after about 55s. The browser reconnects within about 5s and refreshes once to catch anything it missed. A hidden tab disconnects entirely, so a forgotten tab doesn't use up free function time. While disconnected, the page polls every 20s.
+
+## 5. WhatsApp test number (Meta)
+
+1. developers.facebook.com → **Create App** → type **Business** → add the **WhatsApp** product. Meta creates a free **test number**; note its **Phone number ID** (WhatsApp → API Setup).
+2. API Setup → **To**: add up to 5 phone numbers that may chat with the test number. Each confirms with a code.
+3. **Permanent token.** The token shown on API Setup expires in 24h. Instead, go to business.facebook.com → Settings → Users → **System users**:
+   - add an admin system user;
+   - assign the app (full control);
+   - generate a token with `whatsapp_business_messaging` and `whatsapp_business_management`.
+4. App settings → Basic → **App secret**.
+5. WhatsApp → Configuration → **Webhook**:
+   - Callback URL: `https://<Render URL>/webhooks/whatsapp`;
+   - Verify token: the `WHATSAPP_VERIFY_TOKEN` value from Render;
+   - click **Verify and save**, then subscribe to the **`messages`** field.
+6. On Render, set:
+
+   - `WHATSAPP_TOKEN`
+   - `WHATSAPP_PHONE_NUMBER_ID`
+   - `WHATSAPP_APP_SECRET`
+   - `MESSAGING_CHANNEL=whatsapp`
+
+   Render redeploys on save.
+
+7. Message the test number from one of the verified phones. You should get an instant reply, and the lead appears on the dashboard.
+
+Limits of the test number:
+
+- It only talks to the verified numbers.
+- Messages the business starts outside the 24h window need approved templates (`follow_up_1..3`). Buyers message first in the demo, so replies are free-form.
+
+## 6. Smoke test
+
+From your laptop. Values come from the environment, so tokens don't end up in shell history if you paste them into an `export`:
+
+```bash
+API_URL=https://<api>.onrender.com WEB_URL=https://<web>.vercel.app \
+DASHBOARD_URL=https://<dashboard>.vercel.app STAFF_API_TOKEN=… WHATSAPP_VERIFY_TOKEN=… \
+pnpm smoke             # add --read-only to skip creating the "Smoke Test" lead
+```
+
+It checks:
+
+- health, which waits up to 2 min for a sleeping Render instance;
+- sample data;
+- that the staff endpoints refuse requests without the token and accept the right one;
+- the widget flow;
+- CORS for the website;
+- the SSE feed;
+- WhatsApp webhook verification;
+- that the website loads;
+- that the dashboard requires sign-in.
+
+The same script runs in CI against the local stack (`e2e/tests/smoke.spec.ts`).
+
+## Free-tier limits and the demo day
+
+| Limit                                               | Effect                                                             | What to do                                                                                                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Render free sleeps after 15 min idle                | first request takes ~1 min; follow-up reminders pause while asleep | open `/health` a minute before the demo, or add a free uptime monitor (e.g. UptimeRobot) pinging `/health` every 10 min (one always-on service fits the free monthly hours) |
+| Supabase free pauses after ~7 days without activity | API health turns 503                                               | Restore in the Supabase dashboard; the uptime ping above also keeps it active                                                                                               |
+| One API instance                                    | live feed is in-process                                            | fine for the demo; scaling out needs Postgres LISTEN/NOTIFY behind `LiveFeed`                                                                                               |
+| Meta test number                                    | 5 verified recipients                                              | fine for the demo; a real number needs business verification                                                                                                                |
+| No rate limiting on the public chat endpoints       | a script could create leads and spend OpenAI credit                | keep the OpenAI monthly limit low; switch `LLM_PROVIDER=mock` if the link is posted widely                                                                                  |
+
+## Troubleshooting
+
+- **API exits with `Invalid environment` / `… is required in production`.** The message names the variable. Set it on Render.
+- **`Store "postgres" unreachable`.** The API retries the database for about 20s at boot. If it still fails:
+  - check that `DATABASE_URL` uses the **session pooler** host with `?sslmode=require`;
+  - check that the Supabase project isn't paused;
+  - check for special characters in the password (reset it to letters and digits).
+- **Website chat says it can't start.** Either `NEXT_PUBLIC_API_URL` is wrong (redeploy after fixing it, because it's baked in at build), or the website's URL is missing from `CORS_ORIGINS`.
+- **Dashboard shows "Dashboard locked".** Set `DASHBOARD_PASSWORD` on Vercel and redeploy.
+- **Dashboard pages error, but sign-in works.** Either `API_URL` is wrong, or `STAFF_API_TOKEN` differs between Render and Vercel. The smoke test's "staff endpoints accept the token" check tells which.
+- **Meta "Verify and save" fails.** The verify token must match Render's `WHATSAPP_VERIFY_TOKEN` exactly, and the API must be awake (open `/health` first).

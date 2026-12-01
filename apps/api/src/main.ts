@@ -15,9 +15,24 @@ try {
 const deps = buildDeps(process.env, config);
 const app = await buildServer(deps, config);
 
-// Fail fast with a fix-it hint instead of 500s on the first request.
+// Fail fast with a fix-it hint instead of 500s on the first request. A hosted database can take a
+// few seconds to accept the first connection (cold network path, pooler waking up), so retry briefly.
+async function pingWithRetry(attempts = 5): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      return await deps.store.ping();
+    } catch (err) {
+      if (i >= attempts) throw err;
+      app.log.warn(
+        { attempt: i, err: (err as Error).message },
+        'store not reachable yet, retrying',
+      );
+      await new Promise((r) => setTimeout(r, 2000 * i));
+    }
+  }
+}
 try {
-  await deps.store.ping();
+  await pingWithRetry();
   if ((await deps.store.listSalespeople()).length === 0) {
     app.log.warn('Store has no seed data. Run: pnpm --filter @gsc/db seed');
   }
