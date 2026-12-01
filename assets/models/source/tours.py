@@ -9,6 +9,11 @@ beaches and the islands are where they are in the 3D model.
 
   blender -b --factory-startup -P assets/models/source/tours.py -- --seed assets/seed/project.json \
       --out apps/web/public/tours [--quality draft|final] [--only env,studio,1br,lobby,...] [--force-env]
+      [--tod day|night]
+
+--tod renders the residences at another time of day for the tour's time slider: the default "golden" is ~6 pm
+(the hero renders' sun), "day" ~2 pm, "night" ~8 pm with the homes, the second tower and the city lit. Files get
+a -day / -night suffix (window views: assets/models/env/<home>-<tod>.exr; stops: <stop>-<tod>-4096.webp).
 
 Then `python assets/images/tour_sizes.py` writes the 2048 px phone versions.
 
@@ -44,6 +49,71 @@ SEA_THETA = math.pi  # interior view side (-Y) looks at the exterior sea (+Y)
 POSITION_THETA = {"01": math.pi, "02": math.pi, "03": 0.0, "04": 0.75 * math.pi}
 WARM = (1.0, 0.76, 0.52)
 
+# Time of day for the residences (see --tod). el/rot: sun elevation / rotation in degrees (exterior frame);
+# sky: Nishita strength; haze: compositor mist colour + amount; homes/city/clouds: emission multipliers in the
+# exterior; int_*: the room's sun lamp, exposure and how bright its own lamps are. view_tint: what the camera sees
+# through the window glass (only that, not the light coming in), like tinted glazing; without it the midday view
+# out of a room exposed for its interior burns to a pale haze.
+TOD = {
+    "day": dict(el=34.0, rot=40.0, energy=3.6, color=(1.0, 0.95, 0.88), sky=0.45, haze=(0.74, 0.82, 0.92), haze_k=0.12,
+                homes=0.25, city=0.0, clouds=0.45, int_sun=3.4, int_color=(1.0, 0.95, 0.9), int_expo=0.3, lamps=0.35, out_expo=-0.6,
+                view_tint=(0.52, 0.56, 0.57)),
+    "night": dict(el=-6.0, rot=12.0, energy=0.0, color=(1.0, 0.7, 0.5), sky=2.2, haze=(0.14, 0.17, 0.27), haze_k=0.2,
+                  homes=1.9, city=1.0, clouds=0.1, int_sun=0.0, int_color=WARM, int_expo=1.0, lamps=1.6, out_expo=0.0),
+}
+
+
+def tod_suffix(args):
+    return "" if args.tod == "golden" else f"-{args.tod}"
+
+
+CITY_LIGHTS = []  # strength nodes of the lit city windows (set by add_district)
+
+
+def add_district(colls):
+    """The neighbourhood of the "Watch it rise" renders (and the live 3D view's City.tsx) around the site: dense
+    low/mid-rise blocks, street trees and the glass downtown, in place of cinematic.py's ground-level skyline, so
+    the window views show the same city as the rest of the site."""
+    import rise  # noqa: E402
+
+    bpy.data.objects.remove(bpy.data.objects["Skyline"])
+    district_mat = cin.mat_new("district")
+    CITY_LIGHTS[:] = [rise.city_lights(bpy.data.materials["Context"]), rise.shade_district(district_mat)]
+    rise.build_district(district_mat, bpy.data.materials["Context"], bpy.data.materials["cin_leaf"], colls["bg"])
+    for node in CITY_LIGHTS:
+        node.outputs[0].default_value = 0.0
+
+
+def apply_exterior_tod(tod):
+    """Re-light the cinematic exterior (after cin.setup_render and add_district) for another time of day."""
+    import rise  # noqa: E402  (shares the emission helpers)
+
+    scn = bpy.context.scene
+    world = scn.world.node_tree
+    sky = next(n for n in world.nodes if n.type == "TEX_SKY")
+    sky.sun_elevation, sky.sun_rotation = math.radians(tod["el"]), math.radians(tod["rot"])
+    world.nodes["Background"].inputs["Strength"].default_value = tod["sky"]
+    sun = bpy.data.objects["Sun"]
+    e, r = math.radians(max(tod["el"], 0.5)), math.radians(tod["rot"])
+    d = Vector((math.sin(r) * math.cos(e), math.cos(r) * math.cos(e), math.sin(e)))
+    sun.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
+    sun.data.energy = tod["energy"]
+    sun.data.color = tod["color"]
+    for node in CITY_LIGHTS:
+        node.outputs[0].default_value = 1.7 * tod["city"]
+    for key, (inp, base) in rise.emission_nodes().items():
+        k = {"InteriorLight": tod["homes"], "cin_cove": tod["homes"], "cin_lamp": max(0.15, tod["homes"]),
+             "cin_clouds": tod["clouds"] / 0.55}[key]
+        inp.default_value = base * k
+
+
+def apply_compositor_tod(tod):
+    for n in bpy.context.scene.node_tree.nodes:
+        if n.bl_idname == "CompositorNodeMixRGB":
+            n.inputs[2].default_value = (*tod["haze"], 1.0)
+        if n.bl_idname == "CompositorNodeMath" and n.operation == "MULTIPLY":
+            n.inputs[1].default_value = tod["haze_k"]
+
 
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
@@ -55,6 +125,7 @@ def parse_args():
     p.add_argument("--stops", default="", help="comma list of stop ids to render (default all)")
     p.add_argument("--force-env", action="store_true")
     p.add_argument("--test-orient", action="store_true")
+    p.add_argument("--tod", default="golden", choices=["golden", "day", "night"])
     return p.parse_args(argv)
 
 
@@ -129,10 +200,18 @@ def render_to(path, w, h, fmt="WEBP", quality=84):
 # ---------------------------------------------------------------- exterior: HDR views + outdoor stops
 def exterior_views(seed, tours, args):
     """Build the cinematic exterior once; render the window views (EXR) and the outdoor tour stops (WebP)."""
-    cin.build(seed)
+    tod = TOD.get(args.tod)
+    if tod and not any(n in tours["residences"] and not os.path.exists(os.path.join(ENV_DIR, f"{n}-{args.tod}.exr"))
+                       for n in (set(args.only.split(",")) if args.only else tours["residences"])):
+        if not args.force_env:
+            return
+    colls = cin.build(seed)
+    add_district(colls)
     cin.setup_render("final")
     cin.set_pass(set(cin.LAYERS), set(), False, True)
     scn = bpy.context.scene
+    if tod:
+        apply_exterior_tod(tod)
     scn.view_settings.exposure = -0.45
     draft = args.quality == "draft"
     W = 2048 if draft else 4096
@@ -155,7 +234,9 @@ def exterior_views(seed, tours, args):
 
     wanted = set(args.only.split(",")) if args.only else None
     for name, (loc, hide_t1) in views.items():
-        path = os.path.join(ENV_DIR, f"{name}.exr")
+        if tod and name not in tours["residences"]:
+            continue
+        path = os.path.join(ENV_DIR, f"{name}{tod_suffix(args)}.exr")
         if os.path.exists(path) and not args.force_env:
             continue
         if wanted and name not in wanted and "env" not in wanted and not needs_env(name, wanted, tours):
@@ -163,11 +244,15 @@ def exterior_views(seed, tours, args):
         for ob in t1_objects:
             ob.hide_render = hide_t1
         cin.setup_compositor(True, haze=True, glare=False)
+        if tod:
+            apply_compositor_tod(tod)
         pano_camera(f"Env_{name}", loc, ENV_ROT)
         render_to(path, ENV_W, ENV_W // 2, "OPEN_EXR")
     for ob in t1_objects:
         ob.hide_render = False
 
+    if tod:
+        return
     # Outdoor stops: rendered directly in the exterior scene, centred on the sea.
     outdoor = {"podium-pool": (0.0, -1.7, bt.PODIUM_TOP + 0.1 + EYE_UNITS), "promenade": (8.0, 10.4, EYE_UNITS)}
     for key, loc in outdoor.items():
@@ -228,7 +313,9 @@ def interior_scene(env_name, theta, args):
     world.use_nodes = True
     nt = world.node_tree
     env = nt.nodes.new("ShaderNodeTexEnvironment")
-    env.image = bpy.data.images.load(os.path.join(ENV_DIR, f"{env_name}.exr"), check_existing=True)
+    tod = TOD.get(getattr(args, "tod", "golden")) if env_name in RESIDENCE_ENVS else None
+    suffix = tod_suffix(args) if tod else ""
+    env.image = bpy.data.images.load(os.path.join(ENV_DIR, f"{env_name}{suffix}.exr"), check_existing=True)
     tc = nt.nodes.new("ShaderNodeTexCoord")
     mp = nt.nodes.new("ShaderNodeMapping")
     mp.vector_type = "POINT"
@@ -241,15 +328,18 @@ def interior_scene(env_name, theta, args):
     world.cycles.sample_map_resolution = 2048
 
     # The exterior's sun lamp, turned into this room's frame (the HDR alone carries only the faint sun disc).
-    el, rot = math.radians(cin.SUN_ELEV), math.radians(cin.SUN_ROT)
+    el, rot = math.radians(tod["el"] if tod else cin.SUN_ELEV), math.radians(tod["rot"] if tod else cin.SUN_ROT)
+    if tod:
+        scn.view_settings.exposure = tod["int_expo"]
     ext_dir = Vector((math.sin(rot) * math.cos(el), math.cos(rot) * math.cos(el), math.sin(el)))  # matches cinematic.py's lamp and sky disc
     d = Matrix.Rotation(-theta, 3, "Z") @ ext_dir
     d.z = max(d.z, math.sin(math.radians(9)))  # a little higher than outside so the light reaches the floor
     d.normalize()
     sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
-    sun.data.energy = 3.6
-    sun.data.color = (1.0, 0.74, 0.5)
+    sun.data.energy = tod["int_sun"] if tod else 3.6
+    sun.data.color = tod["int_color"] if tod else (1.0, 0.74, 0.5)
     sun.data.angle = math.radians(1.0)
+    sun.hide_render = sun.data.energy <= 0
     sun.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler()
     scn.collection.objects.link(sun)
     return scn
@@ -351,9 +441,22 @@ def plaster(color="#EEE8DE", amount=0.3, rough=0.85):
 
 
 def window_glass(m):
-    """Mostly transparent (keeps camera rays and sunlight straight through) with a faint reflection."""
+    """Mostly transparent (keeps camera rays and sunlight straight through) with a faint reflection. The "ViewTint"
+    colour dims only the camera's first look through glass (set per stop by render_stops; white = clear)."""
     g = NT(m)
-    tr = g.n("ShaderNodeBsdfTransparent")
+    clear = g.n("ShaderNodeBsdfTransparent")
+    tinted = g.n("ShaderNodeBsdfTransparent")
+    tint = g.n("ShaderNodeRGB")
+    tint.name = "ViewTint"
+    tint.outputs[0].default_value = (1.0, 1.0, 1.0, 1.0)
+    g.link(tint.outputs[0], tinted.inputs["Color"])
+    lp = g.n("ShaderNodeLightPath")
+    first = g.math("LESS_THAN", lp.outputs["Transparent Depth"], 0.5)
+    sel = g.math("MULTIPLY", lp.outputs["Is Camera Ray"], first)
+    tr = g.n("ShaderNodeMixShader")
+    g.link(sel, tr.inputs[0])
+    g.link(clear.outputs[0], tr.inputs[1])
+    g.link(tinted.outputs[0], tr.inputs[2])
     gl = g.n("ShaderNodeBsdfGlossy")
     gl.inputs["Roughness"].default_value = 0.02
     mx = g.n("ShaderNodeMixShader")
@@ -1154,16 +1257,48 @@ def dress(b, plan, H, walls=()):
 
 
 # ---------------------------------------------------------------- residences
-def render_stops(group, stops, args, out, to_blender):
+RESIDENCE_ENVS = {"studio", "1br", "2br", "3br", "penthouse"}
+
+
+def scale_room_lights(k):
+    """Lamps, pendants and downlights (lights + their glowing shades) for the time of day."""
+    if k == 1.0:
+        return
+    for li in bpy.data.lights:
+        if li.type in ("POINT", "SPOT", "AREA"):
+            li.energy *= k
+    for name in ("lamp", "downlight", "led", "amber"):
+        m = M.get(name)
+        if not m or not m.use_nodes:
+            continue
+        for n in m.node_tree.nodes:
+            if n.type == "EMISSION":
+                n.inputs["Strength"].default_value *= k
+            elif n.type == "BSDF_PRINCIPLED" and "Emission Strength" in n.inputs:
+                n.inputs["Emission Strength"].default_value *= k
+
+
+def render_stops(group, stops, args, out, to_blender, suffix=""):
     draft = args.quality == "draft"
     W = 2048 if draft else 4096
     wanted = set(args.stops.split(",")) if args.stops else None
     cam = pano_camera("Pano", (0, 0, 0), PANO_ROT)
+    scn = bpy.context.scene
+    base_expo = scn.view_settings.exposure
+    tod = TOD.get(getattr(args, "tod", "golden")) if suffix else None
     for s in stops:
         if wanted and s["id"] not in wanted:
             continue
         cam.location = to_blender(s)
-        render_to(os.path.join(out, group, f"{s['id']}-4096.webp"), W, W // 2, quality=86)
+        # Balconies and terraces stand in the midday sun the rooms only see through glass.
+        outdoor = s.get("label") in ("balcony", "terrace")
+        scn.view_settings.exposure = base_expo + (tod.get("out_expo", 0.0) if tod and outdoor else 0.0)
+        tint = tod.get("view_tint") if tod and not outdoor else None
+        for m in bpy.data.materials:
+            node = m.node_tree.nodes.get("ViewTint") if m.use_nodes and m.node_tree else None
+            if node:
+                node.outputs[0].default_value = (*(tint or (1.0, 1.0, 1.0)), 1.0)
+        render_to(os.path.join(out, group, f"{s['id']}{suffix}-4096.webp"), W, W // 2, quality=86)
 
 
 def residence(t, r, args):
@@ -1176,7 +1311,10 @@ def residence(t, r, args):
     build_shell(b, plan, walls, H)
     dress(b, plan, H, walls)
     b.finish()
-    render_stops(t, r["stops"], args, args.out, lambda s: (s["at"][0], -s["at"][1], EYE))
+    tod = TOD.get(args.tod)
+    if tod:
+        scale_room_lights(tod["lamps"])
+    render_stops(t, r["stops"], args, args.out, lambda s: (s["at"][0], -s["at"][1], EYE), tod_suffix(args))
 
 
 # ---------------------------------------------------------------- amenities (plan metres, view side +y)
@@ -1393,6 +1531,8 @@ def main():
         if wanted is None or t in wanted:
             residence(t, r, args)
     for key, tour in tours["amenities"].items():
+        if args.tod != "golden":
+            break  # the time slider is for the homes
         if key in AMENITY_BUILD and (wanted is None or key in wanted):
             amenity(key, tour, args)
 

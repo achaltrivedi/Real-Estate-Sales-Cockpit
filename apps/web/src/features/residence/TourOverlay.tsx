@@ -7,10 +7,26 @@ import { useLocale, useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { MOMENTS, TimeOfDay } from '@/features/showcase/TimeOfDay';
 import { FloorPlan } from './FloorPlan';
 import { type ResolvedPlan, planFor } from './floorplans';
 import { useEscapeLayer, useScrollLock } from './layers';
-import { AMENITY_TOURS, RESIDENCE_TOURS, TOUR_TYPE, type TourRequest, type TourStop, bearing, panoUrl } from './tour';
+import {
+  AMENITY_TOURS,
+  RESIDENCE_TOURS,
+  TOUR_HOURS,
+  TOUR_LIGHTS,
+  TOUR_TYPE,
+  type TourRequest,
+  type TourStop,
+  bearing,
+  panoUrl,
+  panoVariants,
+  tourBlend,
+} from './tour';
+
+/** The tour's clock offers the moments it has renders for. */
+const TOUR_MOMENTS = MOMENTS.filter((m) => m.id !== 'sunrise');
 
 const PanoViewer = dynamic(() => import('@gsc/3d/pano').then((m) => m.PanoViewer), { ssr: false });
 
@@ -38,7 +54,19 @@ export function firstPano(request: TourRequest): string {
 }
 
 /** Full-screen 360° tour of a residence type or an amenity: drag to look, hotspots and chips to move. */
-export function TourOverlay({ request, onClose }: { request: TourRequest; onClose: () => void }) {
+export function TourOverlay({
+  request,
+  onClose,
+  hour: startHour,
+  onHour,
+}: {
+  request: TourRequest;
+  onClose: () => void;
+  /** The clock to open at, e.g. the live 3D view's time slider (residences only; kept within the renders' range). */
+  hour?: number;
+  /** On close, the hour picked inside the tour, if the visitor moved the clock (so the 3D view can follow it). */
+  onHour?: (hour: number) => void;
+}) {
   const t = useTranslations('residence');
   const tu = useTranslations('units');
   const locale = useLocale();
@@ -61,7 +89,12 @@ export function TourOverlay({ request, onClose }: { request: TourRequest; onClos
     const id = requestAnimationFrame(() => setShown(true));
     return () => cancelAnimationFrame(id);
   }, []);
-  useEscapeLayer(true, onClose);
+  const hourRef = useRef<number | null>(null);
+  const close = useCallback(() => {
+    if (hourRef.current !== null) onHour?.(hourRef.current);
+    onClose();
+  }, [onClose, onHour]);
+  useEscapeLayer(true, close);
   useScrollLock(true);
 
   const r = useMemo<Resolved>(() => {
@@ -87,6 +120,27 @@ export function TourOverlay({ request, onClose }: { request: TourRequest; onClos
   const stop = r.stops.find((s) => s.id === stopId) ?? r.stops[0]!;
   const [yaw, setYaw] = useState(stop.yaw ?? 0);
   const [view, setView] = useState({ yaw: stop.yaw ?? 0, hfov: 90 });
+  /** Residences only (amenities have one lighting): 18:00 is the golden-hour original. */
+  const [hour, setHour] = useState<number>(() =>
+    Math.min(TOUR_HOURS[1], Math.max(TOUR_HOURS[0], startHour ?? TOUR_LIGHTS[1].hour)),
+  );
+  const pickHour = useCallback((h: number) => {
+    hourRef.current = h;
+    setHour(h);
+  }, []);
+  /** Residences have midday / night renders as well; offer the clock once they are actually there. */
+  const [lit, setLit] = useState(false);
+  useEffect(() => {
+    if (request.kind !== 'residence') return;
+    let live = true;
+    fetch(panoVariants(r.group, r.stops[0]!.id, 2048)[2]!, { method: 'HEAD' })
+      .then((res) => live && setLit(res.ok))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [request.kind, r.group, r.stops]);
+  const blend = lit ? tourBlend(hour) : 1;
 
   const label = useCallback(
     (s: TourStop) => {
@@ -116,7 +170,13 @@ export function TourOverlay({ request, onClose }: { request: TourRequest; onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stop.id, r.group, label],
   );
-  const preload = useMemo(() => others.map((s) => panoUrl(r.group, s.id, size)), [stop.id, r.group, size]); // eslint-disable-line react-hooks/exhaustive-deps
+  const variants = useMemo(() => (lit ? panoVariants(r.group, stop.id, size) : undefined), [lit, r.group, stop.id, size]);
+  // Neighbouring stops in the lighting that dominates right now.
+  const near = Math.round(blend);
+  const preload = useMemo(
+    () => others.map((s) => (lit ? panoVariants(r.group, s.id, size)[near]! : panoUrl(r.group, s.id, size))),
+    [stop.id, r.group, size, lit, near], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   return createPortal(
     <div
@@ -130,6 +190,8 @@ export function TourOverlay({ request, onClose }: { request: TourRequest; onClos
         {webgl ? (
           <PanoViewer
             src={src}
+            variants={variants}
+            blend={blend}
             yaw={yaw}
             hotspots={hotspots}
             onHotspot={(id) => go(id, true)}
@@ -162,7 +224,7 @@ export function TourOverlay({ request, onClose }: { request: TourRequest; onClos
           <button
             ref={closeRef}
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label={t('close')}
             className="pointer-events-auto shrink-0 whitespace-nowrap rounded-pill bg-night/60 px-4 py-2 text-[11px] uppercase tracking-[0.18em] backdrop-blur-md hover:bg-night rtl:tracking-normal"
           >
@@ -170,6 +232,18 @@ export function TourOverlay({ request, onClose }: { request: TourRequest; onClos
           </button>
         </div>
       </div>
+
+      {/* Time of day: midday, golden hour and night renders of the same rooms, blended */}
+      {lit && webgl && ready && (
+        <TimeOfDay
+          hour={hour}
+          onChange={pickHour}
+          min={TOUR_HOURS[0]}
+          max={TOUR_HOURS[1]}
+          moments={TOUR_MOMENTS}
+          className="absolute end-3 top-[max(76px,calc(env(safe-area-inset-top)+64px))] w-[min(300px,calc(100%-24px))] md:end-8 md:top-24"
+        />
+      )}
 
       {/* Hint */}
       {webgl && ready && (

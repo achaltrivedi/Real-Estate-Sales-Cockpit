@@ -8,6 +8,8 @@ export function canRender3d(): boolean {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
     if (!gl) return false;
+    // Hand the probe context straight back: browsers cap live WebGL contexts, and the 3D view needs its own.
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
   } catch {
     return false;
   }

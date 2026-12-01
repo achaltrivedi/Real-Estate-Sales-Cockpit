@@ -152,6 +152,37 @@ export function panoUrl(group: string, stop: string, size: 2048 | 4096) {
   return `${TOUR_ROOT}/${group}/${stop}-${size}.webp`;
 }
 
+/**
+ * Residence stops are also rendered at midday and after dark (tours.py --tod day|night), next to the golden-hour
+ * original. The tour's time slider blends between them: hours of the three renders, in order.
+ */
+export const TOUR_LIGHTS = [
+  { id: 'day', hour: 12.5, suffix: '-day' },
+  { id: 'golden', hour: 18, suffix: '' },
+  { id: 'night', hour: 20.75, suffix: '-night' },
+] as const;
+export const TOUR_HOURS: [number, number] = [11.5, 21.5];
+
+/** The three lightings of a residence stop, in TOUR_LIGHTS order. */
+export function panoVariants(group: string, stop: string, size: 2048 | 4096): string[] {
+  return TOUR_LIGHTS.map((l) => `${TOUR_ROOT}/${group}/${stop}${l.suffix}-${size}.webp`);
+}
+
+/** Clock time -> fractional index into TOUR_LIGHTS (0 = midday render, 1 = golden hour, 2 = night). */
+export function tourBlend(hour: number): number {
+  const h = TOUR_LIGHTS;
+  if (hour <= h[0].hour) return 0;
+  for (let i = 0; i < h.length - 1; i++) {
+    const a = h[i]!.hour;
+    const b = h[i + 1]!.hour;
+    if (hour <= b) {
+      const t = (hour - a) / (b - a);
+      return i + t * t * (3 - 2 * t);
+    }
+  }
+  return h.length - 1;
+}
+
 /** Bearing (degrees, clockwise seen from above, 0 = towards +y) from one plan point to another. */
 export function bearing(from: [number, number], to: [number, number]): number {
   const dx = to[0] - from[0];

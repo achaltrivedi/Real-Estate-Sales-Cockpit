@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "frames": 38,
+  "files": [
+    "rise-00.webp",
+    "rise-01.webp",
+    "rise-02.webp",
+    "rise-03.webp",
+    "rise-04.webp",
+    "rise-05.webp",
+    "rise-06.webp",
+    "rise-07.webp",
+    "rise-08.webp",
+    "rise-09.webp",
+    "rise-10.webp",
+    "rise-11.webp",
+    "rise-12.webp",
+    "rise-13.webp",
+    "rise-14.webp",
+    "rise-15.webp",
+    "rise-16.webp",
+    "rise-17.webp",
+    "rise-18.webp",
+    "rise-19.webp",
+    "rise-20.webp",
+    "rise-21.webp",
+    "rise-22.webp",
+    "rise-23.webp",
+    "rise-24.webp",
+    "rise-25.webp",
+    "rise-26.webp",
+    "rise-27.webp",
+    "rise-28.webp",
+    "rise-29.webp",
+    "rise-30.webp",
+    "rise-31.webp",
+    "rise-32.webp",
+    "rise-33.webp",
+    "rise-34.webp",
+    "rise-35.webp",
+    "rise-36.webp",
+    "rise-37.webp"
+  ],
+  "chapters": [
+    {
+      "id": "ground",
+      "frame": 0
+    },
+    {
+      "id": "foundations",
+      "frame": 1
+    },
+    {
+      "id": "frame",
+      "frame": 4
+    },
+    {
+      "id": "facade",
+      "frame": 12
+    },
+    {
+      "id": "topped",
+      "frame": 26
+    },
+    {
+      "id": "finished",
+      "frame": 30
+    },
+    {
+      "id": "evening",
+      "frame": 33
+    },
+    {
+      "id": "night",
+      "frame": 36
+    }
+  ]
+}

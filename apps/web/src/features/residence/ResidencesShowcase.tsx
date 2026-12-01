@@ -3,7 +3,7 @@
 import type { Unit, UnitType } from '@gsc/contracts';
 import { formatAed, formatNumber } from '@gsc/ui';
 import { useLocale, useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@/i18n/routing';
 import { FloorPlan } from './FloorPlan';
 import { planFor } from './floorplans';
@@ -28,12 +28,26 @@ export function ResidencesShowcase({ residences, units }: { residences: Residenc
   const [photo, setPhoto] = useState(0);
   const [sheet, setSheet] = useState<'interiors' | 'plan' | null>(null);
   const tour = useTour();
+  const tabs = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
 
   const line = residences.find((r) => r.type === active) ?? residences[0];
   const type = line?.type;
   const ofType = useMemo(() => units.filter((u) => u.type === type), [units, type]);
   const rep = type ? representative(units, type) : undefined;
   const plan = useMemo(() => (type ? planFor(type, rep ? { bathrooms: rep.bathrooms, areaSqft: rep.areaSqft } : {}) : null), [type, rep]);
+
+  // The active-tab pill glides between tabs (measured, so it follows any label length or locale).
+  useEffect(() => {
+    const measure = () => {
+      const el = tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (el) setPill({ x: el.offsetLeft, w: el.offsetWidth });
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [type, residences.length]);
 
   if (!line || !type || !plan) return null;
   const photos = INTERIORS[type];
@@ -52,9 +66,24 @@ export function ResidencesShowcase({ residences, units }: { residences: Residenc
   ];
 
   return (
-    <div className="mt-12">
+    <div className="relative isolate mt-12">
+      {/* The active type as a quiet watermark behind the panel */}
+      <p
+        key={type}
+        aria-hidden
+        className="pointer-events-none absolute -top-28 end-0 -z-10 select-none whitespace-nowrap font-display text-[clamp(6rem,17vw,16rem)] font-light leading-none text-night/[0.05] animate-[riseIn_1100ms_cubic-bezier(0.22,1,0.36,1)_both]"
+      >
+        {tu(`type.${type}`)}
+      </p>
       {/* Type tabs */}
-      <div role="tablist" aria-label={th('residencesTitle')} className="reveal -mx-5 flex gap-1 overflow-x-auto px-5 pb-1 md:mx-0 md:px-0">
+      <div ref={tabs} role="tablist" aria-label={th('residencesTitle')} className="reveal relative -mx-5 flex gap-1 overflow-x-auto px-5 pb-1 md:mx-0 md:px-0">
+        {pill && (
+          <span
+            aria-hidden
+            className="absolute bottom-1 left-0 top-0 rounded-pill bg-night transition-[transform,width] duration-700 ease-luxe"
+            style={{ width: pill.w, transform: `translateX(${pill.x}px)` }}
+          />
+        )}
         {residences.map((r) => (
           <button
             key={r.type}
@@ -65,8 +94,8 @@ export function ResidencesShowcase({ residences, units }: { residences: Residenc
               setActive(r.type);
               setPhoto(0);
             }}
-            className={`shrink-0 rounded-pill px-5 py-2.5 text-[12px] uppercase tracking-[0.16em] transition duration-500 ease-luxe rtl:tracking-normal ${
-              r.type === type ? 'bg-night text-ivory' : 'text-ink-soft hover:bg-night/5'
+            className={`relative shrink-0 rounded-pill px-5 py-2.5 text-[12px] uppercase tracking-[0.16em] transition duration-500 ease-luxe rtl:tracking-normal ${
+              r.type === type ? `text-ivory ${pill ? '' : 'bg-night'}` : 'text-ink-soft hover:bg-night/5'
             }`}
           >
             {tu(`type.${r.type}`)}

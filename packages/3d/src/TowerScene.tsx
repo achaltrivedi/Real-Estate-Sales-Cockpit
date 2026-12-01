@@ -6,10 +6,20 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ACESFilmicToneMapping, Vector3 } from 'three';
 import { isNarrowScreen } from './capability';
+import { FloorGlow } from './FloorGlow';
 import { type Dive, layoutUnits, unitCenter, unitFacing } from './layout';
 import { Masterplan } from './Masterplan';
+import { CITY_LAYER, City } from './City';
+import { Skyline } from './Skyline';
 import { AVAILABILITY_COLORS, DEFAULT_MODEL_URL, TowerModel, useStaticShadows, type ColorMode, type UnitPaintProps } from './TowerModel';
-import { GoldenSky, HAZE, LagoonWater, SUN_POSITION } from './Waterfront';
+import { GOLDEN_HOUR, lighting } from './timeOfDay';
+import { GoldenSky, HAZE, LagoonWater } from './Waterfront';
+
+/** One floor of one tower, e.g. picked on the floor rail. */
+export interface FloorRef {
+  building: string;
+  floor: number;
+}
 
 export interface TowerSceneProps {
   units: Unit[];
@@ -28,6 +38,10 @@ export interface TowerSceneProps {
   onDiveEnd?: () => void;
   /** Stop drawing while something opaque covers the scene (e.g. a 360° tour on top). */
   paused?: boolean;
+  /** Time of day in hours (6.5..21.5); 18 = the golden hour the scene was designed for. */
+  hour?: number;
+  /** Light up this floor with a sweeping glow (floor picker). */
+  floorFocus?: FloorRef | null;
   className?: string;
 }
 
@@ -53,8 +67,16 @@ export function TowerScene({
   dive = null,
   onDiveEnd,
   paused = false,
+  hour = GOLDEN_HOUR,
+  floorFocus = null,
   className,
 }: TowerSceneProps) {
+  const light = useMemo(() => lighting(hour), [hour]);
+  const sunPos = useMemo(() => light.lightDir.clone().multiplyScalar(65).toArray() as [number, number, number], [light]);
+  const skyLook = useMemo(() => ({ sunDir: light.sunDir, turbidity: light.turbidity, rayleigh: light.rayleigh, skyGain: light.skyGain }), [light]);
+  const waterLook = useMemo(() => ({ sunDir: light.sunDir, sunColor: light.waterSunColor, waterColor: light.waterColor }), [light]);
+  /** The reflection environment is re-baked per quarter hour, not every slider step. */
+  const envKey = Math.round(hour * 4);
   const visible = useOnScreen();
   const [hovered, setHovered] = useState<string | null>(null);
   const [userTookControl, setUserTookControl] = useState(false);
@@ -77,7 +99,9 @@ export function TowerScene({
   }, [hovered]);
 
   const onHover = useCallback((id: string, over: boolean) => setHovered((h) => (over ? id : h === id ? null : h)), []);
-  const paint: UnitPaintProps = { units, colorMode, selectedUnitId, hoveredUnitId: hovered, highlightIds, onSelect, onHover, shadows };
+  const paint: UnitPaintProps = { units, colorMode, selectedUnitId, hoveredUnitId: hovered, highlightIds, onSelect, onHover, shadows, night: light.night };
+  const hoveredUnit = hovered ? units.find((u) => u.id === hovered) : undefined;
+  const sweepFloor: FloorRef | null = floorFocus ?? (hoveredUnit ? { building: hoveredUnit.building, floor: hoveredUnit.floor } : null);
   const fallback = <ProceduralScene {...paint} />;
 
   return (
@@ -102,16 +126,23 @@ export function TowerScene({
           onDecline={() => setDpr((d) => Math.max(d - 0.25, 0.85))}
           onFallback={() => setDpr(1)}
         />
-        <fog attach="fog" args={[HAZE, 60, 520]} />
-        <GoldenSky />
+        <fog attach="fog" args={[light.fog, 60, 520]} />
+        <Exposure value={light.exposure} />
+        <ViewLayers />
+        <ShadowRefresh shadows={shadows} light={sunPos.map((v) => v.toFixed(1)).join(',')} />
+        <GoldenSky look={skyLook} />
         <Suspense fallback={null}>
-          <LagoonWater resolution={narrow ? 256 : 512} />
+          <LagoonWater resolution={narrow ? 256 : 512} look={waterLook} />
         </Suspense>
-        <hemisphereLight args={['#C9D3DE', '#B79E84', 0.5]} />
+        <Suspense fallback={null}>
+          <Skyline weights={light.skyline} />
+        </Suspense>
+        <City night={light.night} shadows={shadows} />
+        <hemisphereLight args={[light.hemiSky, light.hemiGround, light.hemiIntensity]} />
         <directionalLight
-          position={SUN_POSITION}
-          intensity={2.8}
-          color="#FFC994"
+          position={sunPos}
+          intensity={light.lightIntensity}
+          color={light.lightColor}
           castShadow={shadows}
           shadow-mapSize={[2048, 2048]}
           shadow-bias={-0.0004}
@@ -121,12 +152,25 @@ export function TowerScene({
           shadow-camera-bottom={-40}
           shadow-camera-far={140}
         />
-        <Environment resolution={256} frames={1}>
-          {/* Reflections come from the same golden-hour sky (no HDR download), plus a sea-coloured floor and a warm sun disc. */}
-          <GoldenSky distance={400} />
-          <Lightformer form="rect" intensity={0.9} color="#3E7A86" scale={[400, 400, 1]} position={[0, -15, 0]} rotation-x={-Math.PI / 2} />
-          <Lightformer form="circle" intensity={6} color="#FFD7A8" scale={14} position={SUN_POSITION} />
+        <Environment key={envKey} resolution={256} frames={1} environmentIntensity={1 - 0.55 * light.night}>
+          {/* Reflections come from the same sky (no HDR download), plus a sea-coloured floor and a warm sun disc. */}
+          <GoldenSky distance={400} look={skyLook} />
+          <Lightformer form="rect" intensity={0.9 * (1 - 0.75 * light.night)} color="#3E7A86" scale={[400, 400, 1]} position={[0, -15, 0]} rotation-x={-Math.PI / 2} />
+          {light.sunGlow > 0.05 && (
+            <Lightformer
+              form="circle"
+              intensity={light.sunGlow}
+              color={light.sunGlowColor}
+              scale={14}
+              position={light.sunDir.clone().multiplyScalar(65).toArray() as [number, number, number]}
+            />
+          )}
         </Environment>
+
+        {sweepFloor && <FloorGlow key={`f:${sweepFloor.building}${sweepFloor.floor}`} {...sweepFloor} />}
+        {selected && (!sweepFloor || sweepFloor.building !== selected.building || sweepFloor.floor !== selected.floor) && (
+          <FloorGlow key={`s:${selected.id}`} building={selected.building} floor={selected.floor} color="#E7BC6A" sweep={false} intensity={0.9} />
+        )}
 
         <ModelErrorBoundary fallback={fallback}>
           <Suspense fallback={fallback}>
@@ -147,9 +191,67 @@ export function TowerScene({
           onStart={() => setUserTookControl(true)}
         />
         <FocusRig unit={selected ?? null} dive={dive} onDiveEnd={onDiveEnd} />
+        {process.env.NODE_ENV !== 'production' && <DevStepper />}
       </Canvas>
     </div>
   );
+}
+
+/**
+ * Development only: `window.__gscStep(frames)` renders frames by hand. Automated checks run in browser panes that
+ * may not fire requestAnimationFrame while hidden, which would freeze the canvas.
+ */
+function DevStepper() {
+  const advance = useThree((s) => s.advance);
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    const w = window as unknown as { __gscStep?: (n?: number) => void; __gscShot?: (n?: number) => string };
+    (w as unknown as { __gscState: unknown }).__gscState = get; // camera / controls, for framing checks
+    let t = performance.now();
+    w.__gscStep = (n = 30) => {
+      for (let i = 0; i < n; i++) advance((t += 1000 / 60));
+    };
+    // step, then read the canvas back in the same task (before the drawing buffer is cleared)
+    (w as unknown as { __gscScene: unknown }).__gscScene = scene;
+    w.__gscShot = (n = 1) => {
+      w.__gscStep!(n);
+      return gl.domElement.toDataURL('image/jpeg', 0.85);
+    };
+    return () => {
+      delete w.__gscStep;
+      delete w.__gscShot;
+    };
+  }, [advance, gl, scene, get]);
+  return null;
+}
+
+/** Tone-mapping exposure follows the time of day. */
+function Exposure({ value }: { value: number }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    gl.toneMappingExposure = value;
+  }, [gl, value]);
+  return null;
+}
+
+/** The view camera sees the city layer; the lagoon's mirror camera (layer 0 only) does not. */
+function ViewLayers() {
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    camera.layers.enable(CITY_LAYER);
+  }, [camera]);
+  return null;
+}
+
+/** The shadow map is static (drawn on demand): redraw it when the sun moves. */
+function ShadowRefresh({ shadows, light }: { shadows: boolean; light: string }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    if (shadows) gl.shadowMap.needsUpdate = true;
+  }, [gl, shadows, light]);
+  return null;
 }
 
 /** Whether an element is in (or within 100 px of) the viewport and the tab is visible. */

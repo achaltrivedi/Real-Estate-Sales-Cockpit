@@ -18,6 +18,12 @@ export interface ChatState {
   unit?: UnitContext;
   showViewingPicker: boolean;
   viewing?: Viewing;
+  /**
+   * Bumped by every local change to the thread (start, send, reply, handoff, booking, failure). A background
+   * sync carries the version it was requested at and is dropped if the thread changed while it was in flight,
+   * so a stale fetch can never wipe out messages that arrived in the meantime.
+   */
+  version: number;
 }
 
 export const initialChatState: ChatState = {
@@ -27,6 +33,7 @@ export const initialChatState: ChatState = {
   messages: [],
   sending: false,
   showViewingPicker: false,
+  version: 0,
 };
 
 export type ChatAction =
@@ -37,6 +44,7 @@ export type ChatAction =
   | { type: 'send'; message: Message }
   | { type: 'received'; tempId: string; response: SendMessageResponse }
   | { type: 'handoff'; conversation: Conversation }
+  | { type: 'synced'; conversation: Conversation; version: number }
   | { type: 'showViewingPicker'; show: boolean }
   | { type: 'viewingBooked'; viewing: Viewing; confirmation: Message }
   | { type: 'failed'; error: NonNullable<ChatState['error']>; tempId?: string };
@@ -53,6 +61,7 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
     case 'started':
       return {
         ...s,
+        version: s.version + 1,
         phase: 'chatting',
         lead: a.lead,
         conversationId: a.conversation.id,
@@ -61,10 +70,11 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
         qualification: a.lead.qualification,
       };
     case 'send':
-      return { ...s, sending: true, error: undefined, showViewingPicker: false, messages: [...s.messages, a.message] };
+      return { ...s, version: s.version + 1, sending: true, error: undefined, showViewingPicker: false, messages: [...s.messages, a.message] };
     case 'received':
       return {
         ...s,
+        version: s.version + 1,
         sending: false,
         status: a.response.status,
         qualification: a.response.qualification,
@@ -72,20 +82,49 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
         messages: [...s.messages.filter((m) => m.id !== a.tempId), ...a.response.messages],
       };
     case 'handoff':
-      return { ...s, status: a.conversation.status, messages: a.conversation.messages, showViewingPicker: false };
+      return { ...s, version: s.version + 1, status: a.conversation.status, messages: a.conversation.messages, showViewingPicker: false };
+    case 'synced': {
+      // A periodic re-fetch: brings in what a salesperson wrote from the dashboard (human takeover).
+      if (a.conversation.id !== s.conversationId || a.version !== s.version) return s;
+      const messages = mergeSynced(s.messages, a.conversation.messages);
+      if (a.conversation.status === s.status && messages === s.messages) return s;
+      return { ...s, status: a.conversation.status, messages };
+    }
     case 'showViewingPicker':
       return { ...s, showViewingPicker: a.show };
     case 'viewingBooked':
-      return { ...s, viewing: a.viewing, showViewingPicker: false, messages: [...s.messages, a.confirmation] };
+      return { ...s, version: s.version + 1, viewing: a.viewing, showViewingPicker: false, messages: [...s.messages, a.confirmation] };
     case 'failed':
       return {
         ...s,
+        version: s.version + 1,
         sending: false,
         error: a.error,
         phase: a.error === 'start' ? 'intro' : s.phase,
         messages: a.tempId ? s.messages.filter((m) => m.id !== a.tempId) : s.messages,
       };
   }
+}
+
+/**
+ * The server's thread, plus what only exists in this widget: an optimistic buyer message still in flight
+ * (`tmp_`) and local confirmations (`local_`). Returns `current` unchanged when nothing new arrived.
+ */
+export function mergeSynced(current: Message[], server: Message[]): Message[] {
+  const known = new Set(server.map((m) => m.id));
+  const localOnly = current.filter((m) => !known.has(m.id) && (m.id.startsWith('tmp_') || m.id.startsWith('local_')));
+  const serverInCurrent = current.filter((m) => known.has(m.id)).length;
+  if (serverInCurrent === server.length && current.length === server.length + localOnly.length) return current;
+  return [...server, ...localOnly].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+}
+
+/**
+ * How often the open widget re-fetches the conversation: often while a salesperson has it (their replies
+ * only arrive this way), less often while the bot does (to notice a takeover); never once closed.
+ */
+export function syncIntervalMs(s: Pick<ChatState, 'open' | 'phase' | 'status'>): number | null {
+  if (!s.open || s.phase !== 'chatting' || s.status === 'closed') return null;
+  return s.status === 'human' ? 5_000 : 15_000;
 }
 
 /** Quick replies are only offered on the latest assistant message while the bot is in charge. */

@@ -2,7 +2,8 @@
 
 import type { Unit } from '@gsc/contracts';
 import { canRender3d, prefersReducedMotion } from '@gsc/3d/capability';
-import { type Dive, unitDive } from '@gsc/3d/layout';
+import { GOLDEN_HOUR } from '@gsc/3d/time';
+import { type Dive, MODEL_URL, unitDive } from '@gsc/3d/layout';
 import { formatAed } from '@gsc/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
@@ -21,6 +22,9 @@ import {
   viewpointCode,
 } from '@/features/residence';
 import { Link } from '@/i18n/routing';
+import { SectionLabel, SplitWords } from '@/features/site';
+import { FloorPicker, type FloorFocus, homeForFloor } from './FloorPicker';
+import { TimeOfDay } from './TimeOfDay';
 
 const TowerScene = dynamic(() => import('@gsc/3d').then((m) => m.TowerScene), {
   ssr: false,
@@ -56,20 +60,44 @@ export function Experience3D({ units }: { units: Unit[] }) {
   /** The camera flying into a residence / amenity, then its 360° tour. `external`: asked for from elsewhere on the page. */
   const [dive, setDive] = useState<{ request: TourRequest; to: Dive; external: boolean } | null>(null);
   const [tour, setTour] = useState<{ request: TourRequest; external: boolean } | null>(null);
+  /** Time slider (hours) and the floor lit by the floor picker. */
+  const [hour, setHour] = useState(GOLDEN_HOUR);
+  const [floor, setFloor] = useState<FloorFocus | null>(null);
+  const buildings = [...new Set(units.map((u) => u.building))].sort();
 
   useEffect(() => {
-    setSupported(canRender3d());
+    const can = canRender3d();
+    setSupported(can);
     const el = section.current;
     if (!el) return;
     const io = new IntersectionObserver(([e]) => e?.isIntersecting && setNear(true), { rootMargin: '600px 0px' });
     io.observe(el);
-    return () => io.disconnect();
+    // The model (the largest download) starts a couple of screens earlier, in parallel with nothing on the main
+    // thread: by the time three.js has loaded and asks for it, it is in the HTTP cache.
+    let warmed = false;
+    const warm = new IntersectionObserver(
+      ([e]) => {
+        if (!e?.isIntersecting || warmed || !can) return;
+        warmed = true;
+        warm.disconnect();
+        void fetch(MODEL_URL)
+          .then((r) => r.arrayBuffer())
+          .catch(() => undefined);
+      },
+      { rootMargin: '200% 0px' },
+    );
+    warm.observe(el);
+    return () => {
+      io.disconnect();
+      warm.disconnect();
+    };
   }, []);
 
   const close = useCallback(() => {
     setFull(false);
     setSelected(null);
     setDive(null);
+    setFloor(null);
   }, []);
   useEscapeLayer(full, close);
   useScrollLock(full);
@@ -126,8 +154,13 @@ export function Experience3D({ units }: { units: Unit[] }) {
 
   const onSelect = (u: Unit) => {
     setSelected(u);
+    setFloor(null);
     if (!full) setFull(true);
     setMode('availability');
+  };
+  const openFloor = (f: FloorFocus) => {
+    const u = homeForFloor(units, f);
+    if (u) onSelect(u);
   };
 
   const toggle = (m: Mode) =>
@@ -136,12 +169,14 @@ export function Experience3D({ units }: { units: Unit[] }) {
   return (
     <section id="experience" ref={section} className="bg-night py-24 text-ivory md:py-32">
       <div className="mx-auto max-w-7xl px-5 md:px-8">
-        <div className="reveal grid gap-6 md:grid-cols-[1fr_1fr] md:items-end">
+        <div className="grid gap-6 md:grid-cols-[1fr_1fr] md:items-end">
           <div>
-            <p className="eyebrow text-champagne">{t('eyebrow')}</p>
-            <h2 className="mt-4 font-display text-[clamp(2.4rem,5vw,4.2rem)] font-light leading-[1.02]">{t('title')}</h2>
+            <SectionLabel index="03" tone="light">
+              {t('eyebrow')}
+            </SectionLabel>
+            <SplitWords as="h2" text={t('title')} className="mt-5 block font-display text-[clamp(2.6rem,5.6vw,5rem)] font-light leading-[1.02]" />
           </div>
-          <p className="max-w-md text-ivory/65 md:justify-self-end">{t('body')}</p>
+          <p className="reveal max-w-md text-ivory/65 md:justify-self-end">{t('body')}</p>
         </div>
 
         {/* The reveal animation lives on a wrapper whose class never changes: the stage's own class flips for
@@ -161,16 +196,18 @@ export function Experience3D({ units }: { units: Unit[] }) {
             <TowerScene
               units={units}
               colorMode={mode}
-              autoRotate={!full && !selected}
+              autoRotate={!full && !selected && !floor}
               selectedUnitId={selected?.id}
               onSelect={onSelect}
               dive={dive?.to ?? null}
               onDiveEnd={arrive}
               paused={!!tour}
+              hour={hour}
+              floorFocus={floor}
               className="absolute inset-0"
             />
           ) : (
-            <img src="/cinematic/landscape/A-bg.webp" alt="" className="absolute inset-0 h-full w-full object-cover opacity-60" />
+            <img src="/cinematic/landscape/A-bg.webp" alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover opacity-60" />
           )}
 
           {/* Controls */}
@@ -189,15 +226,41 @@ export function Experience3D({ units }: { units: Unit[] }) {
               </button>
             ) : (
               supported && (
-                <button type="button" onClick={() => setFull(true)} className="rounded-pill bg-ivory px-5 py-2 text-[11px] uppercase tracking-[0.18em] text-night hover:bg-champagne-light">
-                  {t('fullscreen')} ⤢
+                <button
+                  type="button"
+                  onClick={() => setFull(true)}
+                  aria-label={t('fullscreen')}
+                  className="shrink-0 whitespace-nowrap rounded-pill bg-ivory px-4 py-2 text-[11px] uppercase tracking-[0.18em] text-night hover:bg-champagne-light sm:px-5 rtl:tracking-normal"
+                >
+                  <span className="hidden sm:inline">{t('fullscreen')} </span>⤢
                 </button>
               )
             )}
           </div>
 
+          {supported && !dive && (
+            <>
+              {/* Pick your floor: the full panel from tablet up, the bare rail on phones (full screen only). */}
+              {!selected && (
+                <div className={`pointer-events-none absolute bottom-36 start-6 top-20 items-center ${full ? 'hidden md:flex' : 'hidden lg:flex'} [&>*]:pointer-events-auto`}>
+                  <FloorPicker units={units} buildings={buildings} focus={floor} onFocus={setFloor} onOpen={openFloor} />
+                </div>
+              )}
+              {full && !selected && (
+                <div className="absolute end-3 top-1/2 -translate-y-1/2 md:hidden">
+                  <FloorPicker units={units} buildings={buildings} focus={floor} onFocus={setFloor} onOpen={openFloor} compact />
+                </div>
+              )}
+              <TimeOfDay
+                hour={hour}
+                onChange={setHour}
+                className={`absolute bottom-4 start-4 end-4 sm:end-auto sm:w-[340px] md:bottom-6 md:start-6 ${selected && full ? 'max-md:hidden' : ''}`}
+              />
+            </>
+          )}
+
           {mode === 'availability' && (
-            <ul className="absolute bottom-4 start-4 flex flex-wrap gap-x-4 gap-y-1 rounded-pill bg-night/70 px-4 py-2 text-[11px] text-ivory/80 backdrop-blur-md">
+            <ul className="absolute top-16 start-4 flex flex-wrap gap-x-4 gap-y-1 rounded-pill bg-night/70 px-4 py-2 text-[11px] text-ivory/80 backdrop-blur-md">
               {LEGEND.map((a) => (
                 <li key={a} className="flex items-center gap-1.5">
                   <span className={`h-2 w-2 rounded-full ${DOT[a]}`} />
@@ -253,7 +316,7 @@ export function Experience3D({ units }: { units: Unit[] }) {
         </div>
         </div>
         {!full && <p className="mt-4 text-center text-xs text-ivory/45">{t('hint')}</p>}
-        {tour && <TourOverlay request={tour.request} onClose={endTour} />}
+        {tour && <TourOverlay request={tour.request} onClose={endTour} hour={hour} onHour={setHour} />}
       </div>
     </section>
   );

@@ -3,7 +3,7 @@
 import { Html } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
-import { type Mesh, type MeshBasicMaterial, type PerspectiveCamera, SRGBColorSpace, type Texture, TextureLoader, Vector3 } from 'three';
+import { type PerspectiveCamera, SRGBColorSpace, ShaderMaterial, type Texture, TextureLoader, Vector3 } from 'three';
 
 /**
  * Equirectangular panorama viewer (the 360° tours).
@@ -11,6 +11,8 @@ import { type Mesh, type MeshBasicMaterial, type PerspectiveCamera, SRGBColorSpa
  * Bearings are degrees in the plan, 0 = straight ahead in the image centre, +90 = a quarter turn to the left
  * (the plan's +x, see the tour data). Drag / swipe to look around, wheel / pinch to zoom, arrow keys too.
  * A new `src` cross-fades in while the camera eases a little forward, like taking a step.
+ * A stop can come in several lightings (`variants`, e.g. day / golden hour / night): `blend` mixes between them
+ * in place, without the step.
  */
 export interface PanoHotspot {
   id: string;
@@ -22,7 +24,12 @@ export interface PanoHotspot {
 }
 
 export interface PanoViewerProps {
+  /** The stop: when it changes the viewer walks to the new panorama. */
   src: string;
+  /** The same stop in other lightings, in order (e.g. [day, golden, night]); defaults to [src]. */
+  variants?: string[];
+  /** Fractional index into `variants`: 1.25 = a quarter of the way from variants[1] to variants[2]. */
+  blend?: number;
   /** Where to face when `src` changes (degrees, bearing); the camera turns there during the cross-fade. */
   yaw?: number;
   hotspots?: PanoHotspot[];
@@ -55,8 +62,8 @@ function loadPano(url: string, maxAniso: number): Promise<Texture> {
     });
     p.catch(() => cache.delete(url));
     cache.set(url, p);
-    // Keep GPU memory bounded: only the panorama on screen and the one fading out stay uploaded.
-    while (cache.size > 3) {
+    // Keep GPU memory bounded: the stop on screen (two lightings), the one fading out, and a little slack.
+    while (cache.size > 6) {
       const [oldUrl, oldP] = cache.entries().next().value as [string, Promise<Texture>];
       cache.delete(oldUrl);
       oldP.then((t) => setTimeout(() => t.dispose(), 2000)).catch(() => undefined);
@@ -87,57 +94,160 @@ export function PanoViewer({ className, ...props }: PanoViewerProps) {
   );
 }
 
-function Pano({ src, yaw = 0, hotspots = [], onHotspot, onView, onReady, onError, preload = [], eyeHeight = 1.55, reducedMotion = false }: Omit<PanoViewerProps, 'className'>) {
+/** One panorama on a sphere: two lightings of the same stop mixed in the shader, plus an overall opacity. */
+function panoMaterial(transparent: boolean): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: { mapA: { value: null }, mapB: { value: null }, mixAB: { value: 0 }, opacity: { value: transparent ? 0 : 1 } },
+    vertexShader: `varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D mapA; uniform sampler2D mapB; uniform float mixAB; uniform float opacity; varying vec2 vUv;
+      void main() {
+        vec3 c = mix(texture2D(mapA, vUv).rgb, texture2D(mapB, vUv).rgb, mixAB);
+        gl_FragColor = vec4(c, opacity);
+        #include <colorspace_fragment>
+      }`,
+    side: 2,
+    transparent,
+    depthWrite: false,
+  });
+}
+
+/** A stop's lightings and whichever of them have arrived. */
+interface Layer {
+  src: string;
+  urls: string[];
+  tex: (Texture | null)[];
+  failed: boolean[];
+}
+
+const newLayer = (src: string, urls: string[]): Layer => ({ src, urls, tex: urls.map(() => null), failed: urls.map(() => false) });
+
+/** Indices of the two lightings `blend` sits between, and how far along. */
+function span(n: number, blend: number): [number, number, number] {
+  const b = Math.min(n - 1, Math.max(0, blend));
+  const i = Math.min(n - 1, Math.floor(b));
+  const j = Math.min(n - 1, i + 1);
+  return [i, j, b - i];
+}
+
+/** Point a sphere's material at the lightings it should show; lightings still loading borrow the nearest one. */
+function bind(m: ShaderMaterial, layer: Layer, blend: number) {
+  const [i, j, k] = span(layer.urls.length, blend);
+  const near = (x: number): Texture | null => {
+    for (let d = 0; d < layer.urls.length; d++) {
+      const a = layer.tex[x - d] ?? layer.tex[x + d];
+      if (a) return a;
+    }
+    return null;
+  };
+  const a = layer.tex[i] ?? near(i);
+  const b = layer.tex[j] ?? a;
+  m.uniforms.mapA!.value = a;
+  m.uniforms.mapB!.value = b;
+  m.uniforms.mixAB!.value = layer.tex[j] ? k : 0;
+}
+
+function Pano({ src, variants, blend = 0, yaw = 0, hotspots = [], onHotspot, onView, onReady, onError, preload = [], eyeHeight = 1.55, reducedMotion = false }: Omit<PanoViewerProps, 'className'>) {
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const size = useThree((s) => s.size);
-  const back = useRef<Mesh>(null);
-  const front = useRef<Mesh>(null);
+  const backMat = useMemo(() => panoMaterial(false), []);
+  const frontMat = useMemo(() => panoMaterial(true), []);
+  useEffect(
+    () => () => {
+      backMat.dispose();
+      frontMat.dispose();
+    },
+    [backMat, frontMat],
+  );
+  const back = useRef<Layer | null>(null);
+  const front = useRef<Layer | null>(null);
+  const blendRef = useRef(blend);
+  blendRef.current = blend;
   const [shown, setShown] = useState<string | null>(null);
   const fade = useRef(1);
   const view = useRef<ViewState>({ yaw, pitch: -4 * DEG, fov: 75, vy: 0, vp: 0, step: 0, goal: null });
   const lastReport = useRef({ yaw: NaN, fov: NaN });
   const ready = useRef(false);
   const maxAniso = gl.capabilities.getMaxAnisotropy();
+  const urls = useMemo(() => (variants?.length ? variants : [src]), [variants, src]);
 
-  // Swap panoramas: the new one fades in on the inner sphere, then becomes the backdrop.
+  /** Load the lightings a layer needs for the current blend; resolves once each has arrived or failed. */
+  const need = (layer: Layer, b: number): Promise<void> => {
+    const [i, j, k] = span(layer.urls.length, b);
+    const want = k > 0 ? [i, j] : [i];
+    // A missing lighting (not rendered yet) falls back to the stop's own panorama.
+    const home = Math.max(0, layer.urls.indexOf(layer.src));
+    const one = (x: number): Promise<void> =>
+      layer.tex[x] || layer.failed[x]
+        ? Promise.resolve()
+        : loadPano(layer.urls[x]!, maxAniso).then(
+            (t) => {
+              layer.tex[x] = t;
+            },
+            () => {
+              layer.failed[x] = true;
+              return x === home ? undefined : one(home);
+            },
+          );
+    return Promise.all(want.map(one)).then(() => undefined);
+  };
+
+  // Walk to a new stop: its panorama fades in on the inner sphere, then becomes the backdrop.
   useEffect(() => {
     let live = true;
-    loadPano(src, maxAniso).then(
-      (tex) => {
-        if (!live) return;
-        const f = front.current?.material as MeshBasicMaterial | undefined;
-        const b = back.current?.material as MeshBasicMaterial | undefined;
-        if (!f || !b) return;
-        if (b.map) {
-          f.map = tex;
-          f.needsUpdate = true;
-          fade.current = reducedMotion ? 1 : 0;
-          view.current.step = reducedMotion ? 0 : 1;
-        } else {
-          b.map = tex;
-          b.needsUpdate = true;
-          fade.current = 1;
+    const layer = newLayer(src, urls);
+    need(layer, blendRef.current).then(() => {
+      if (!live) return;
+      if (!layer.tex.some(Boolean)) {
+        onError?.(src);
+        return;
+      }
+      const v = view.current;
+      v.vy = v.vp = 0;
+      if (!back.current) {
+        back.current = layer;
+        fade.current = 1;
+        v.yaw = yaw;
+      } else {
+        front.current = layer;
+        fade.current = reducedMotion ? 1 : 0;
+        v.step = reducedMotion ? 0 : 1;
+        v.goal = v.yaw + ((((yaw - v.yaw) % 360) + 540) % 360) - 180; // shortest way round
+        if (reducedMotion) {
+          back.current = layer;
+          front.current = null;
         }
-        const v = view.current;
-        v.vy = v.vp = 0;
-        if (b.map === tex) v.yaw = yaw;
-        else v.goal = v.yaw + ((((yaw - v.yaw) % 360) + 540) % 360) - 180; // shortest way round
-        setShown(src);
-        if (!ready.current) {
-          ready.current = true;
-          onReady?.();
-        }
-      },
-      () => {
-        if (live) onError?.(src);
-      },
-    );
+      }
+      setShown(src);
+      if (!ready.current) {
+        ready.current = true;
+        onReady?.();
+      }
+    });
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
+
+  // Same stop, new lighting set (e.g. the variants were resolved after the stop): swap in place.
+  useEffect(() => {
+    const b = back.current;
+    if (!b || b.src !== src || b.urls.join() === urls.join()) return;
+    const layer = newLayer(src, urls);
+    need(layer, blendRef.current).then(() => {
+      if (back.current?.src === src && layer.tex.some(Boolean)) back.current = layer;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urls]);
+
+  // Time of day: fetch the lightings either side of the new blend (the shader mixes them every frame).
+  useEffect(() => {
+    if (back.current) void need(back.current, blend);
+    if (front.current) void need(front.current, blend);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blend]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -170,19 +280,18 @@ function Pano({ src, yaw = 0, hotspots = [], onHotspot, onView, onReady, onError
     }
     v.pitch = Math.max(-85 * DEG, Math.min(85 * DEG, v.pitch));
     // Cross-fade + a slight forward "step".
-    const f = front.current?.material as MeshBasicMaterial | undefined;
-    const b = back.current?.material as MeshBasicMaterial | undefined;
-    if (f && b && fade.current < 1) {
+    if (front.current && fade.current < 1) {
       fade.current = Math.min(1, fade.current + dt / 0.7);
-      f.opacity = fade.current;
       if (fade.current >= 1) {
-        b.map = f.map;
-        b.needsUpdate = true;
-        f.opacity = 0;
+        back.current = front.current;
+        front.current = null;
       }
-    } else if (f && f.opacity !== 0 && fade.current >= 1) {
-      f.opacity = 0;
     }
+    if (back.current) bind(backMat, back.current, blendRef.current);
+    if (front.current) bind(frontMat, front.current, blendRef.current);
+    frontMat.uniforms.opacity!.value = front.current ? fade.current : 0;
+    frontMat.visible = !!front.current;
+    backMat.visible = !!back.current;
     v.step = Math.max(0, v.step - dt / 0.9);
     const ease = v.step * v.step;
     const fov = v.fov * (1 - 0.16 * ease);
@@ -213,13 +322,11 @@ function Pano({ src, yaw = 0, hotspots = [], onHotspot, onView, onReady, onError
   return (
     <>
       {/* Inside-out spheres: mirrored on x so the image reads correctly from the centre, turned so u = 0.5 faces -z. */}
-      <mesh ref={back} scale={[-1, 1, 1]} rotation={[0, -Math.PI / 2, 0]} renderOrder={0}>
+      <mesh scale={[-1, 1, 1]} rotation={[0, -Math.PI / 2, 0]} renderOrder={0} material={backMat}>
         <sphereGeometry args={[R, 96, 48]} />
-        <meshBasicMaterial side={2} depthWrite={false} toneMapped={false} />
       </mesh>
-      <mesh ref={front} scale={[-1, 1, 1]} rotation={[0, -Math.PI / 2, 0]} renderOrder={1}>
+      <mesh scale={[-1, 1, 1]} rotation={[0, -Math.PI / 2, 0]} renderOrder={1} material={frontMat}>
         <sphereGeometry args={[R * 0.98, 96, 48]} />
-        <meshBasicMaterial side={2} transparent opacity={0} depthWrite={false} toneMapped={false} />
       </mesh>
       {shown === src &&
         spots.map((h) => (

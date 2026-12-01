@@ -1,10 +1,11 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from '@/i18n/routing';
+import { ringChars } from '@/features/site/motion-math';
 import manifest from '../../../public/cinematic/manifest.json';
-import { diveState, layerCss, type Box, type LayerT, type Rect4 } from './dive';
+import { clamp01, diveState, layerCss, type Box, type LayerT, type Rect4 } from './dive';
 
 /**
  * Full-screen scroll-dive hero built from photoreal Cycles renders (assets/models/source/cinematic.py).
@@ -20,7 +21,8 @@ const CROWN: Record<Orient, Rect4> = {
   portrait: manifest.orientations.portrait.crown as Rect4,
 };
 
-function Layer({ file, priority, className, layerRef }: { file: string; priority?: boolean; className?: string; layerRef?: (el: HTMLElement | null) => void }) {
+/** `priority`: high for the opening shot's sky and towers, low for the terrace shot revealed deep into the scroll. */
+function Layer({ file, priority, className, layerRef }: { file: string; priority?: 'high' | 'low'; className?: string; layerRef?: (el: HTMLElement | null) => void }) {
   return (
     <picture ref={layerRef} className={`dive-layer ${className ?? ''}`}>
       <source media={PORTRAIT_MQ} srcSet={`${BASE}/portrait/${file}`} />
@@ -29,10 +31,55 @@ function Layer({ file, priority, className, layerRef }: { file: string; priority
         alt=""
         decoding="async"
         draggable={false}
-        fetchPriority={priority ? 'high' : 'auto'}
+        fetchPriority={priority ?? 'auto'}
         className="h-full w-full select-none"
       />
     </picture>
+  );
+}
+
+/**
+ * Brand ornaments that live in the towers' depth plane (and move with them through the dive). Each exists twice:
+ * a back copy between the sky and the towers, and a front copy over the towers, so the building rises *through*
+ * the wordmark (solid letters behind, hairline outline in front keeps the hidden strokes legible) and the ring
+ * of text passes behind the glass and comes round in front of it. Latin brand mark in both locales; decorative.
+ */
+const WORDMARK = ['AZURE', 'CREST'];
+const RING = ringChars('AZURE CREST  ✦  RESIDENCES ON THE LAGOON  ✦  ', 88);
+
+function Wordmark({ variant }: { variant: 'solid' | 'line' }) {
+  let k = 0;
+  return (
+    <div className={`hero-wordmark is-${variant}`} data-wordmark>
+      {WORDMARK.map((word, wi) => (
+        <span key={word} className="wm-word">
+          {Array.from(word).map((ch, ci) => (
+            <span key={ci} className="wm-l">
+              <span style={{ '--d': `${300 + k++ * 75}ms` } as CSSProperties}>{ch}</span>
+            </span>
+          ))}
+          {wi < WORDMARK.length - 1 ? ' ' : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Ring({ back = false }: { back?: boolean }) {
+  // The back copy faces inwards, so its letters run right-to-left across the screen: reverse them to read.
+  const chars = back ? [...RING].reverse() : RING;
+  return (
+    <div className={`hero-ring ${back ? 'is-back' : ''}`}>
+      <div className="hero-ring-tilt">
+        <div className="hero-ring-spin" style={{ '--step': `${360 / chars.length}deg` } as CSSProperties}>
+          {chars.map((c, i) => (
+            <span key={i} className="hero-ring-char" style={{ '--i': i } as CSSProperties}>
+              {c === ' ' ? ' ' : c}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -40,6 +87,7 @@ export function CinematicHero({ eyebrow }: { eyebrow?: string }) {
   const t = useTranslations('hero');
   const track = useRef<HTMLElement>(null);
   const frame = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const portal = useRef<HTMLDivElement>(null);
   const els = useRef<Record<string, HTMLElement | null>>({});
   const intro = useRef<HTMLDivElement>(null);
@@ -64,6 +112,13 @@ export function CinematicHero({ eyebrow }: { eyebrow?: string }) {
       const r = frame.current?.getBoundingClientRect();
       box = { vw: window.innerWidth, vh: window.innerHeight, fw: r?.width ?? 1, fh: r?.height ?? 1 };
       shown = -1;
+      // On very wide screens the cover-fit frame is cropped top and bottom and the wordmark would slide under the
+      // fixed header: nudge it down just enough (offsetTop ignores the dive transforms).
+      const wm = els.current.ornBack?.querySelector<HTMLElement>('[data-wordmark]');
+      const headerBottom = document.querySelector('header')?.getBoundingClientRect().bottom ?? 96;
+      const top = wm ? (box.vh - box.fh) / 2 + wm.offsetTop : Infinity;
+      const push = `${Math.max(0, Math.round(headerBottom + 12 - top))}px`;
+      for (const k of ['ornBack', 'ornFront']) els.current[k]?.style.setProperty('--wm-push', push);
     };
     const readScroll = () => {
       const el = track.current;
@@ -85,6 +140,11 @@ export function CinematicHero({ eyebrow }: { eyebrow?: string }) {
       };
       set('bg', s.bg);
       set('towers', s.towers);
+      // The ornaments ride with the towers and dissolve as the camera pushes in; the ring stops spinning once gone.
+      const orn = { ...s.towers, o: clamp01(1 - u / 0.15) };
+      set('ornBack', orn);
+      set('ornFront', orn);
+      stage.current?.classList.toggle('hero-still', orn.o <= 0); // on a node whose className React never rewrites
       set('mid', s.mid);
       set('fgL', s.fgLeft, '25% 100%');
       set('fgR', s.fgRight, '75% 100%');
@@ -166,13 +226,25 @@ export function CinematicHero({ eyebrow }: { eyebrow?: string }) {
   };
 
   return (
-    <section ref={track} className="dive-track relative bg-night" style={{ height: still ? '100svh' : '420svh' }} aria-label={t('aria')}>
-      <div className="sticky top-0 h-[100svh] overflow-hidden">
+    <section
+      ref={track}
+      className={`dive-track relative bg-night ${ready ? 'hero-ready' : ''}`}
+      style={{ height: still ? '100svh' : '420svh' }} aria-label={t('aria')}>
+      <div ref={stage} className="sticky top-0 h-[100svh] overflow-hidden">
         <div className={`absolute inset-0 transition-opacity duration-[1200ms] ease-luxe ${ready ? 'opacity-100' : 'opacity-0'}`}>
           {/* Shot A: across the lagoon */}
           <div ref={frame} className="dive-frame">
-            <Layer file="A-bg.webp" priority layerRef={ref('bg')} />
-            <Layer file="A-towers.webp" priority layerRef={ref('towers')} />
+            <Layer file="A-bg.webp" priority="high" layerRef={ref('bg')} />
+            <div ref={ref('ornBack')} className="dive-layer hero-orn" dir="ltr" aria-hidden>
+              <Wordmark variant="solid" />
+              <Ring back />
+            </div>
+            <Layer file="A-towers.webp" priority="high" layerRef={ref('towers')} />
+            <div ref={ref('ornFront')} className="dive-layer hero-orn" dir="ltr" aria-hidden>
+              <Wordmark variant="line" />
+              <p className="hero-sub">{t('subtitle')}</p>
+              <Ring />
+            </div>
             <Layer file="A-mid.webp" layerRef={ref('mid')} />
             <Layer file="A-fg.webp" layerRef={ref('fgL')} className="[clip-path:inset(0_50%_0_0)]" />
             <Layer file="A-fg.webp" layerRef={ref('fgR')} className="[clip-path:inset(0_0_0_50%)]" />
@@ -180,28 +252,28 @@ export function CinematicHero({ eyebrow }: { eyebrow?: string }) {
           {/* Shot C: the sky terrace, revealed through the crown */}
           <div ref={portal} className="absolute inset-0 invisible" style={{ willChange: 'clip-path, opacity' }}>
             <div className="dive-frame">
-              <Layer file="C-view.webp" layerRef={ref('view')} />
-              <Layer file="C-terrace.webp" layerRef={ref('terrace')} />
+              <Layer file="C-view.webp" priority="low" layerRef={ref('view')} />
+              <Layer file="C-terrace.webp" priority="low" layerRef={ref('terrace')} />
             </div>
             <div className="absolute inset-0 bg-gradient-to-t from-night/70 via-night/10 to-transparent" />
           </div>
         </div>
 
-        {/* Opening title */}
-        <div ref={intro} className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-night/55 via-night/15 to-transparent px-5 pb-[max(28px,6vh)] pt-40 text-white md:px-12">
-          <div className="mx-auto max-w-7xl">
-            <p className={`eyebrow text-champagne-light transition-all delay-300 duration-[1400ms] ease-luxe ${ready ? 'opacity-100' : 'translate-y-3 opacity-0'}`}>
-              {eyebrow ?? t('eyebrow')}
-            </p>
-            <h1 className={`mt-4 font-display text-[clamp(3.2rem,9vw,8.5rem)] font-light leading-[0.92] tracking-tight transition-all delay-500 duration-[1600ms] ease-luxe ${ready ? 'opacity-100' : 'translate-y-6 opacity-0'}`}>
-              {t('title')}
-              <span className="block ps-[0.6em] text-[0.42em] italic text-white/85">{t('subtitle')}</span>
-            </h1>
-            <div className={`mt-10 flex items-center gap-3 text-[11px] uppercase tracking-[0.28em] text-white/70 transition-opacity delay-1000 duration-1000 ${ready ? 'opacity-100' : 'opacity-0'}`}>
-              <span className="relative block h-9 w-px overflow-hidden bg-white/25">
+        {/* Opening bar: the wordmark above is the visual title; this carries location, tagline and the cue. */}
+        <div ref={intro} className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-night/60 via-night/20 to-transparent px-5 pb-[max(24px,5vh)] pt-36 text-white md:px-12">
+          <h1 className="sr-only">
+            {t('title')} {t('subtitle')}
+          </h1>
+          <div className={`mx-auto flex max-w-7xl items-end justify-between gap-8 transition-all delay-[1500ms] duration-[1400ms] ease-luxe ${ready ? 'opacity-100' : 'translate-y-3 opacity-0'}`}>
+            <div>
+              <p className="eyebrow text-champagne-light">{eyebrow ?? t('eyebrow')}</p>
+              <p className="mt-3 max-w-[16rem] font-display text-xl font-light italic leading-snug text-white/90 sm:max-w-none md:text-2xl">{t('tagline')}</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-3 text-[11px] uppercase tracking-[0.28em] text-white/70 rtl:tracking-normal">
+              <span className="hidden sm:inline">{t('scroll')}</span>
+              <span className="relative block h-10 w-px overflow-hidden bg-white/25">
                 <span className="absolute inset-x-0 top-0 h-3 animate-[cue_2.2s_ease-in-out_infinite] bg-white" />
               </span>
-              {t('scroll')}
             </div>
           </div>
         </div>

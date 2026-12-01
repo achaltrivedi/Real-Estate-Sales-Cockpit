@@ -60,7 +60,7 @@ export function ChatWidget({ state, actions }: { state: ChatState; actions: Chat
         ) : (
           <>
             {state.messages.map((m) => (
-              <Bubble key={m.id} message={m} />
+              <Bubble key={m.id} message={m} advisorLabel={t('advisor')} />
             ))}
             {state.sending && <Typing />}
             {state.showViewingPicker && <ViewingPicker onBook={actions.bookViewing} onCancel={() => actions.showViewingPicker(false)} />}
@@ -118,13 +118,15 @@ function IntroForm({ state, onStart }: { state: ChatState; onStart: ChatActions[
   );
 }
 
-function Bubble({ message }: { message: Message }) {
+function Bubble({ message, advisorLabel }: { message: Message; advisorLabel: string }) {
   if (message.role === 'system') {
     return <p className="mx-auto max-w-[90%] rounded-lg bg-white/80 px-3 py-1.5 text-center text-[11px] text-ink-soft">{message.text}</p>;
   }
   const mine = message.role === 'buyer';
+  const agent = message.role === 'agent';
   return (
-    <div className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+    <div className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+      {agent && <span className="mb-0.5 ps-1 text-[10px] font-medium uppercase tracking-wider text-brand">{advisorLabel}</span>}
       <p
         className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${
           mine ? 'rounded-ee-sm bg-brand text-white' : 'rounded-es-sm bg-white text-ink ring-1 ring-ink/5'

@@ -2,7 +2,7 @@
 
 import { useFrame, useLoader } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { PlaneGeometry, RepeatWrapping, ShaderMaterial, TextureLoader, Vector3 } from 'three';
+import { Color, PlaneGeometry, RepeatWrapping, ShaderMaterial, TextureLoader, Vector3 } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 
@@ -29,8 +29,15 @@ const SKY = { turbidity: 5, rayleigh: 2.2, mieCoefficient: 0.005, mieDirectional
  */
 const SKY_GAIN = 0.52;
 
-/** Sky dome. `distance` keeps the camera (<= ~100 units out) well inside the dome. */
-export function GoldenSky({ distance = 1000 }: { distance?: number }) {
+export interface SkyLook {
+  sunDir: Vector3;
+  turbidity: number;
+  rayleigh: number;
+  skyGain: number;
+}
+
+/** Sky dome. `distance` keeps the camera (<= ~100 units out) well inside the dome. `look` re-lights it (time of day). */
+export function GoldenSky({ distance = 1000, look }: { distance?: number; look?: SkyLook }) {
   const sky = useMemo(() => {
     const s = new Sky();
     const m = s.material as ShaderMaterial;
@@ -47,6 +54,13 @@ export function GoldenSky({ distance = 1000 }: { distance?: number }) {
     return s;
   }, []);
   useEffect(() => () => sky.material.dispose(), [sky]);
+  useEffect(() => {
+    const u = (sky.material as ShaderMaterial).uniforms;
+    (u.sunPosition!.value as Vector3).copy(look?.sunDir ?? SUN_DIR);
+    u.turbidity!.value = look?.turbidity ?? SKY.turbidity;
+    u.rayleigh!.value = look?.rayleigh ?? SKY.rayleigh;
+    if (u.skyGain) u.skyGain.value = look?.skyGain ?? SKY_GAIN;
+  }, [sky, look]);
   return <primitive object={sky} scale={distance} />;
 }
 
@@ -54,7 +68,13 @@ export function GoldenSky({ distance = 1000 }: { distance?: number }) {
  * Reflective lagoon (three's planar-mirror Water). Reflections are rendered at `resolution` px:
  * 512 on desktop, 256 on phones, which keeps the extra pass cheap.
  */
-export function LagoonWater({ resolution = 512, url = WATER_NORMALS_URL }: { resolution?: number; url?: string }) {
+export interface WaterLook {
+  sunDir: Vector3;
+  sunColor: string;
+  waterColor: string;
+}
+
+export function LagoonWater({ resolution = 512, url = WATER_NORMALS_URL, look }: { resolution?: number; url?: string; look?: WaterLook }) {
   const normals = useLoader(TextureLoader, url);
   const water = useMemo(() => {
     normals.wrapS = normals.wrapT = RepeatWrapping;
@@ -84,6 +104,13 @@ export function LagoonWater({ resolution = 512, url = WATER_NORMALS_URL }: { res
     },
     [water],
   );
+
+  useEffect(() => {
+    const u = water.material.uniforms;
+    (u.sunDirection!.value as Vector3).copy(look?.sunDir ?? SUN_DIR);
+    (u.sunColor!.value as Color).set(look?.sunColor ?? 0xffd7a8);
+    (u.waterColor!.value as Color).set(look?.waterColor ?? 0x0e4653);
+  }, [water, look]);
 
   useFrame((_, dt) => {
     water.material.uniforms.time!.value += dt * 0.3;

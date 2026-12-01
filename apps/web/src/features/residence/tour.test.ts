@@ -3,14 +3,17 @@ import { planFor } from './floorplans';
 import {
   AMENITY_TOURS,
   RESIDENCE_TOURS,
+  TOUR_LIGHTS,
   TOUR_TYPE,
   TOUR_VIEWPOINT,
   type TourType,
   bearing,
   onTourRequest,
   panoUrl,
+  panoVariants,
   requestTourDive,
   residenceStops,
+  tourBlend,
   viewpointCode,
 } from './tour';
 
@@ -82,6 +85,27 @@ describe('helpers', () => {
 
   it('panorama urls', () => {
     expect(panoUrl('studio', 'living', 2048)).toBe('/tours/studio/living-2048.webp');
+  });
+
+  it('lighting variants: midday, golden hour (the original), night', () => {
+    expect(panoVariants('2br', 'balcony', 4096)).toEqual([
+      '/tours/2br/balcony-day-4096.webp',
+      '/tours/2br/balcony-4096.webp',
+      '/tours/2br/balcony-night-4096.webp',
+    ]);
+    expect(panoVariants('2br', 'balcony', 4096)[1]).toBe(panoUrl('2br', 'balcony', 4096));
+  });
+
+  it('time of day blends between the renders', () => {
+    expect(tourBlend(9)).toBe(0);
+    expect(tourBlend(TOUR_LIGHTS[0].hour)).toBe(0);
+    expect(tourBlend(18)).toBe(1);
+    expect(tourBlend(20.75)).toBe(2);
+    expect(tourBlend(23)).toBe(2);
+    const dusk = tourBlend(19.375);
+    expect(dusk).toBeGreaterThan(1.4);
+    expect(dusk).toBeLessThan(1.6);
+    for (let h = 11; h < 22; h += 0.25) expect(tourBlend(h + 0.25)).toBeGreaterThanOrEqual(tourBlend(h));
   });
 
   it('viewpoint codes follow the seed (building-floor-position)', () => {
