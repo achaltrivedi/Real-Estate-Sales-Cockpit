@@ -47,6 +47,8 @@ export default defineConfig({
       command: `${build('@gsc/web')}pnpm --filter @gsc/web exec next start -p ${PORTS.web}`,
       url: `${URLS.web}/en`,
       reuseExistingServer: false,
+      // Show the build's output (Playwright drops server stdout by default), so a failed build says why.
+      stdout: 'pipe',
       timeout: 600_000,
       env: { NEXT_PUBLIC_API_URL: URLS.api, NEXT_PUBLIC_DEFAULT_PROJECT_ID: 'prj_azure_crest' },
     },
@@ -55,6 +57,7 @@ export default defineConfig({
       command: `${build('@gsc/dashboard')}pnpm --filter @gsc/dashboard exec next start -p ${PORTS.dashboard}`,
       url: `${URLS.dashboard}/login`,
       reuseExistingServer: false,
+      stdout: 'pipe',
       timeout: 600_000,
       env: { API_URL: URLS.api, STAFF_API_TOKEN, DASHBOARD_PASSWORD },
     },
