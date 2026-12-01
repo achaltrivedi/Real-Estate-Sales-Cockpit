@@ -41,6 +41,7 @@ Use **separate secrets per environment**: never reuse a production token in `.en
 | `NODE_ENV`, `PORT`               | set by the blueprint / Render        |                   |                   | the API listens on `PORT`                          |
 | `NEXT_PUBLIC_API_URL`            |                                      | ✅ Render URL     | (optional)        | **baked in at build**: redeploy after changing it  |
 | `NEXT_PUBLIC_DEFAULT_PROJECT_ID` |                                      | `prj_azure_crest` |                   |                                                    |
+| `NEXT_PUBLIC_SITE_URL`           |                                      | (optional)        |                   | custom domain for link previews (default: Vercel)  |
 | `API_URL`                        |                                      |                   | ✅ Render URL     | server-side only                                   |
 | `DASHBOARD_PASSWORD`             |                                      |                   | ✅ secret         | one team password; long and random                 |
 | `ENABLE_EXPERIMENTAL_COREPACK`   |                                      | `1`               | `1`               | makes Vercel use the repo's pinned pnpm 10         |
@@ -76,6 +77,9 @@ vercel.com → Add New → Project → import the repo:
 
 - **Root Directory** `apps/web`. Framework is detected as Next.js, and the build and install commands stay on their defaults.
 - Variables: `NEXT_PUBLIC_API_URL=<Render URL>`, `NEXT_PUBLIC_DEFAULT_PROJECT_ID=prj_azure_crest`, `ENABLE_EXPERIMENTAL_COREPACK=1`.
+- Pages are prerendered at build time and served from Vercel's CDN. Link previews (Open Graph / Twitter) use
+  `app/opengraph-image.jpg` with the production domain; set `NEXT_PUBLIC_SITE_URL` if the demo lives on a custom
+  domain. Check the preview by pasting the URL into a social post composer.
 
 ## 4. Vercel: dashboard (apps/dashboard)
 
@@ -149,6 +153,7 @@ The same script runs in CI against the local stack (`e2e/tests/smoke.spec.ts`).
 | Supabase free pauses after ~7 days without activity | API health turns 503                                               | Restore in the Supabase dashboard; the uptime ping above also keeps it active                                                                                               |
 | One API instance                                    | live feed is in-process                                            | fine for the demo; scaling out needs Postgres LISTEN/NOTIFY behind `LiveFeed`                                                                                               |
 | Meta test number                                    | 5 verified recipients                                              | fine for the demo; a real number needs business verification                                                                                                                |
+| No rate limiting on the public chat endpoints       | a script could create leads and spend OpenAI credit                | keep the OpenAI monthly limit low; switch `LLM_PROVIDER=mock` if the link is posted widely                                                                                  |
 
 ## Troubleshooting
 

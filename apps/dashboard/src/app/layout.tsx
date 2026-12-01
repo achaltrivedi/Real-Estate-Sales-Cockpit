@@ -5,7 +5,8 @@ import { dirOf } from '@/lib/i18n';
 import { getPrefs } from '@/lib/prefs';
 import './globals.css';
 
-export const metadata: Metadata = { title: 'Sales Cockpit — Dashboard (sample data)' };
+// Internal tool: keep it out of search results.
+export const metadata: Metadata = { title: 'Sales Cockpit — Dashboard (sample data)', robots: { index: false, follow: false } };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const { locale, t } = await getPrefs();

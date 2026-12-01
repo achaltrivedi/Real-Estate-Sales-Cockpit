@@ -1,10 +1,10 @@
 'use client';
 
 import type { Unit } from '@gsc/contracts';
-import { Environment, Lightformer, OrbitControls, PerformanceMonitor } from '@react-three/drei';
+import { Environment, Lightformer, OrbitControls, PerformanceMonitor, useProgress } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ACESFilmicToneMapping, Vector3 } from 'three';
+import { ACESFilmicToneMapping, Vector3, WebGLRenderTarget } from 'three';
 import { isNarrowScreen } from './capability';
 import { FloorGlow } from './FloorGlow';
 import { type Dive, layoutUnits, unitCenter, unitFacing } from './layout';
@@ -81,6 +81,11 @@ export function TowerScene({
   const [hovered, setHovered] = useState<string | null>(null);
   const [userTookControl, setUserTookControl] = useState(false);
   const [shadows, setShadows] = useState(false);
+  /** The model has loaded (or failed over to the procedural scene), then every shader has compiled in the background. */
+  const [modelReady, setModelReady] = useState(false);
+  const [warm, setWarm] = useState(false);
+  const markModelReady = useCallback(() => setModelReady(true), []);
+  const markWarm = useCallback(() => setWarm(true), []);
   const [narrow, setNarrow] = useState(false);
   /** Resolution scale: starts sharp and steps down if the device can't hold a smooth frame rate. */
   const [dpr, setDpr] = useState(() => Math.min(1.5, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1));
@@ -115,9 +120,15 @@ export function TowerScene({
         dpr={dpr}
         // Only draw while the scene can be seen: off-screen, in a background tab or under a tour, the render loop
         // (scene + planar water reflection, every frame) would otherwise keep the GPU and main thread busy.
-        frameloop={visible.on && !paused ? 'always' : 'never'}
+        // Nothing is drawn until the shaders are compiled (the backdrop gradient stands in meanwhile).
+        frameloop={warm && visible.on && !paused ? 'always' : 'never'}
         shadows={shadows}
         gl={{ toneMapping: ACESFilmicToneMapping, toneMappingExposure: 0.95, powerPreference: 'high-performance' }}
+        // In production skip three's per-shader error check: on Chrome/Windows each check blocks 20-60 ms on first use,
+        // even for shaders already compiled in the background (ShaderWarmup). Development keeps it to catch errors.
+        onCreated={({ gl }) => {
+          gl.debug.checkShaderErrors = process.env.NODE_ENV !== 'production';
+        }}
       >
         <PerformanceMonitor
           bounds={() => [45, 58]}
@@ -172,11 +183,20 @@ export function TowerScene({
           <FloorGlow key={`s:${selected.id}`} building={selected.building} floor={selected.floor} color="#E7BC6A" sweep={false} intensity={0.9} />
         )}
 
-        <ModelErrorBoundary fallback={fallback}>
+        <ModelErrorBoundary
+          fallback={
+            <>
+              {fallback}
+              <OnMount run={markModelReady} />
+            </>
+          }
+        >
           <Suspense fallback={fallback}>
             <TowerModel url={modelUrl} {...paint} />
+            <OnMount run={markModelReady} />
           </Suspense>
         </ModelErrorBoundary>
+        <ShaderWarmup start={modelReady} onDone={markWarm} />
 
         <OrbitControls
           makeDefault
@@ -224,6 +244,52 @@ function DevStepper() {
       delete w.__gscShot;
     };
   }, [advance, gl, scene, get]);
+  return null;
+}
+
+function OnMount({ run }: { run: () => void }) {
+  useEffect(run, [run]);
+  return null;
+}
+
+/**
+ * Compiles every shader the first frames need before the render loop starts, in parallel and off the main thread
+ * where the browser supports it (KHR_parallel_shader_compile). Left to the first frame, three compiles them one by one
+ * synchronously, which froze the page for 2-4 s on integrated GPUs as the section scrolled in. Two variants per
+ * material: the screen one, and the off-screen one (no tone mapping, linear output) used by the lagoon's mirror pass.
+ * Starts once the model has mounted and no texture is still loading; never holds the scene back more than 12 s.
+ */
+function ShaderWarmup({ start, onDone }: { start: boolean; onDone: () => void }) {
+  const { gl, scene, camera } = useThree();
+  const loading = useProgress((s) => s.active);
+  const begun = useRef(false);
+
+  useEffect(() => {
+    const failsafe = window.setTimeout(onDone, 12000);
+    return () => window.clearTimeout(failsafe);
+  }, [onDone]);
+
+  useEffect(() => {
+    if (!start || loading || begun.current) return;
+    begun.current = true;
+    const target = new WebGLRenderTarget(1, 1);
+    void (async () => {
+      try {
+        const prev = gl.getRenderTarget();
+        gl.setRenderTarget(target); // compile() keys programs on the current render target
+        const offscreen = gl.compileAsync(scene, camera);
+        gl.setRenderTarget(prev);
+        await offscreen;
+        await gl.compileAsync(scene, camera);
+      } catch {
+        /* the first frame compiles whatever is left */
+      } finally {
+        target.dispose();
+        onDone();
+      }
+    })();
+  }, [start, loading, gl, scene, camera, onDone]);
+
   return null;
 }
 
