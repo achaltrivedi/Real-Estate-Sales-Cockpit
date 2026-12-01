@@ -7,6 +7,8 @@ const opt = <T extends z.ZodTypeAny>(t: T) => z.preprocess(blankToUndefined, t.o
 const Env = z.object({
   NODE_ENV: opt(z.enum(['development', 'test', 'production'])),
   API_PORT: opt(z.coerce.number().int().min(1).max(65535)),
+  /** Set by hosts such as Render; API_PORT wins when both are set. */
+  PORT: opt(z.coerce.number().int().min(1).max(65535)),
   API_HOST: opt(z.string()),
   LOG_LEVEL: opt(z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])),
   /** Comma-separated origins, or "*". Unset: any origin outside production, none in production. */
@@ -95,7 +97,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   return {
     env: nodeEnv,
-    port: e.API_PORT ?? 4000,
+    port: e.API_PORT ?? e.PORT ?? 4000,
     host: e.API_HOST ?? '0.0.0.0',
     logLevel: e.LOG_LEVEL ?? (nodeEnv === 'test' ? 'silent' : 'info'),
     corsOrigins,

@@ -20,6 +20,12 @@ describe('loadConfig', () => {
     ).toMatchObject({ port: 4000, dataDriver: 'memory' });
   });
 
+  it("listens on the host's PORT (Render), with API_PORT taking precedence", () => {
+    expect(loadConfig({ PORT: '10000' }).port).toBe(10000);
+    expect(loadConfig({ PORT: '10000', API_PORT: '4100' }).port).toBe(4100);
+    expect(() => loadConfig({ PORT: 'eighty' })).toThrow(ConfigError);
+  });
+
   it('is silent under test and closed by default in production', () => {
     expect(loadConfig({ NODE_ENV: 'test' }).logLevel).toBe('silent');
     expect(loadConfig({ NODE_ENV: 'production', STAFF_API_TOKEN: TOKEN }).corsOrigins).toEqual([]);
