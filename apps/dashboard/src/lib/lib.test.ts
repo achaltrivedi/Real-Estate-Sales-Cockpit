@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { funnelSteps, qualifiedShare } from '../features/funnel/metrics';
+import { ApiClientError, apiFailure } from './api';
 import { dubaiDayKey, dubaiLocalToIso, formatBudget, waLink } from './format';
 import { DICTS } from './i18n';
 import { accessMode, createSession, passwordMatches, safeNextPath, verifySession } from './session';
+
+describe('apiFailure', () => {
+  it('tells a sleeping host from a refused token and a real error', () => {
+    expect(apiFailure(new ApiClientError(502, null))).toBe('waking');
+    expect(apiFailure(new TypeError('fetch failed'))).toBe('waking');
+    expect(apiFailure(new DOMException('timed out', 'TimeoutError'))).toBe('waking');
+    expect(apiFailure(new ApiClientError(401, null))).toBe('token');
+    expect(apiFailure(new ApiClientError(500, null))).toBe('error');
+    expect(apiFailure(new Error('bad response shape'))).toBe('error');
+  });
+});
 
 describe('session', () => {
   it('accepts its own cookie until it expires, and nothing else', async () => {

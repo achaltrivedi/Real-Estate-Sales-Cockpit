@@ -9,6 +9,7 @@ import {
   setConversationStatus,
   setVisitStatus,
 } from '@/app/actions';
+import { ApiDown } from '@/components/ApiDown';
 import { ActionButton, AssignSelect, StageSelect, selectClass } from '@/components/controls';
 import { InlineForm, inputClass } from '@/components/InlineForm';
 import { Thread } from '@/features/conversation/Thread';
@@ -30,18 +31,18 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const { t, locale, agentId } = await getPrefs();
 
-  let detail;
+  let detail, salespeople, units;
   try {
     detail = await api('getLead', { params: { id } });
+    [{ salespeople }, { units }] = await Promise.all([
+      api('listSalespeople'),
+      api('listUnits', { params: { id: detail.lead.projectId } }),
+    ]);
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 404) notFound();
-    return <main className="mx-auto max-w-7xl px-4 py-10 text-ink-soft">{t.apiDown}</main>;
+    return <ApiDown error={err} t={t} />;
   }
   const { lead, conversation, viewings, notes } = detail;
-  const [{ salespeople }, { units }] = await Promise.all([
-    api('listSalespeople'),
-    api('listUnits', { params: { id: lead.projectId } }),
-  ]);
   const agentNames = Object.fromEntries(salespeople.map((s) => [s.id, s.name]));
   const unitCode = (unitId?: string) => units.find((u) => u.id === unitId)?.code;
   const q = lead.qualification;

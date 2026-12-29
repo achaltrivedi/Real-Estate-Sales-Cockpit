@@ -45,7 +45,13 @@ export function LiveRefresh({ live, reconnecting }: { live: string; reconnecting
     if (!document.hidden) connect();
     document.addEventListener('visibilitychange', onVisibility);
     const poll = setInterval(() => {
-      if (!document.hidden && es?.readyState !== EventSource.OPEN) router.refresh();
+      if (document.hidden || es?.readyState === EventSource.OPEN) return;
+      // An HTTP error (API asleep → 502) closes an EventSource for good, so open a new one.
+      if (es?.readyState === EventSource.CLOSED) {
+        es = undefined;
+        connect();
+      }
+      router.refresh();
     }, 20_000);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
