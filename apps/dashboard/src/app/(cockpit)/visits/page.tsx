@@ -2,6 +2,7 @@ import type { Viewing } from '@gsc/contracts';
 import { Card, Pill } from '@gsc/ui';
 import Link from 'next/link';
 import { setVisitStatus } from '@/app/actions';
+import { ApiDown } from '@/components/ApiDown';
 import { ActionButton } from '@/components/controls';
 import { api } from '@/lib/api';
 import { dubaiDayKey, formatDay, formatTime } from '@/lib/format';
@@ -44,8 +45,8 @@ export default async function VisitsPage({
     api('listLeads'),
     api('listSalespeople'),
     api('listUnits', { params: { id: process.env.DEFAULT_PROJECT_ID ?? 'prj_azure_crest' } }),
-  ]).catch(() => null);
-  if (!data) return <main className="mx-auto max-w-7xl px-4 py-10 text-ink-soft">{t.apiDown}</main>;
+  ]).catch((error: unknown) => ({ error }));
+  if ('error' in data) return <ApiDown error={data.error} t={t} />;
 
   const [{ viewings }, { leads }, { salespeople }, { units }] = data;
   const leadById = new Map(leads.map((l) => [l.id, l]));

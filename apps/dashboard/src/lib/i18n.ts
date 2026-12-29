@@ -17,6 +17,11 @@ const en = {
   appName: 'Sales cockpit',
   sampleBanner: 'SAMPLE DATA · Fictional project and leads for demonstration only',
   apiDown: 'The engine API is not reachable. Start it with `pnpm dev` from the repo root.',
+  apiWaking: 'The server is waking up. This can take a minute or two; the page retries by itself.',
+  apiToken:
+    'The API refused the dashboard: STAFF_API_TOKEN must have the same value on both hosts.',
+  apiError:
+    'The API returned an unexpected error. The page retries by itself; details are in the server logs.',
   nav: { overview: 'Overview', visits: 'Site visits', signOut: 'Sign out' },
   viewingAs: 'Viewing as',
   allAgents: 'Everyone (founder view)',
@@ -188,6 +193,10 @@ const ar: Dict = {
   appName: 'لوحة المبيعات',
   sampleBanner: 'بيانات تجريبية · مشروع وعملاء وهميون لأغراض العرض فقط',
   apiDown: 'تعذر الوصول إلى واجهة المحرك. شغّلها بالأمر `pnpm dev` من جذر المستودع.',
+  apiWaking: 'الخادم قيد التشغيل. قد يستغرق ذلك دقيقة أو دقيقتين، وستُعاد المحاولة تلقائياً.',
+  apiToken: 'رفضت الواجهة البرمجية طلب اللوحة: يجب أن تتطابق قيمة STAFF_API_TOKEN على الخادمين.',
+  apiError:
+    'أعادت الواجهة البرمجية خطأً غير متوقع. ستُعاد المحاولة تلقائياً، والتفاصيل في سجلات الخادم.',
   nav: { overview: 'نظرة عامة', visits: 'المعاينات', signOut: 'تسجيل الخروج' },
   viewingAs: 'العرض باسم',
   allAgents: 'الجميع (عرض المؤسس)',

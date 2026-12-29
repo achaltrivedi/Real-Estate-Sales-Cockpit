@@ -1,5 +1,6 @@
 import { LeadSource, LeadStage } from '@gsc/contracts';
 import { Card, formatDuration, formatNumber } from '@gsc/ui';
+import { ApiDown } from '@/components/ApiDown';
 import { FunnelChart } from '@/features/funnel/FunnelChart';
 import { qualifiedShare } from '@/features/funnel/metrics';
 import { LeadTable } from '@/features/leads/LeadTable';
@@ -39,11 +40,9 @@ export default async function Overview({
       },
     }),
     api('listSalespeople'),
-  ]).catch(() => null);
+  ]).catch((error: unknown) => ({ error }));
 
-  if (!data) {
-    return <main className="mx-auto max-w-7xl px-4 py-10 text-ink-soft">{t.apiDown}</main>;
-  }
+  if ('error' in data) return <ApiDown error={data.error} t={t} />;
   const [{ leads }, { leads: allLeads }, funnel, { viewings }, { salespeople }] = data;
   const agentNames = Object.fromEntries(salespeople.map((s) => [s.id, s.name]));
   const share = qualifiedShare(allLeads);
