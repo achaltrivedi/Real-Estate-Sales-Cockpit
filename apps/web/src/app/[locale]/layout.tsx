@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { ChatProvider } from '@/features/chat-widget';
 import { SiteFooter, SiteHeader } from '@/features/site';
 import { routing } from '@/i18n/routing';
-import { arabic, display, sans } from '../fonts';
+import { arabic, arabicLatin, display, sans } from '../fonts';
 import '../globals.css';
 
 const title = 'Azure Crest Residences — Sample Project';
@@ -42,7 +42,7 @@ export default async function LocaleLayout({
   const messages = await getMessages();
 
   return (
-    <html lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`${display.variable} ${sans.variable} ${arabic.variable}`}>
+    <html lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`${display.variable} ${sans.variable} ${arabic.variable} ${arabicLatin.variable}`}>
       <body className="min-h-screen">
         <NextIntlClientProvider messages={messages}>
           <SiteHeader />
