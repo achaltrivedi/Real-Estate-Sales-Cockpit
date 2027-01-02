@@ -29,6 +29,11 @@ SCENE = max(SCENE, mtime(SEED))
 INTERIOR = max(SCENE, mtime(os.path.join(SRC, "tours.py")), mtime(os.path.join(SRC, "interiors.py")), mtime(os.path.join(SRC, "tours.json")))
 
 
+# The penthouse has its own builder (penthouse.py, run by penthouse_renders.sh): 8K golden hour, 4K day and night, depth maps.
+HD = "penthouse"
+HD_SCENE = max(mtime(os.path.join(SRC, f)) for f in ("penthouse.py", "penthouse_kit.py"))
+
+
 def image_problem(path, w, h, newer_than):
     """None when the image is complete and current, else a short reason."""
     if not os.path.exists(path):
@@ -75,11 +80,36 @@ def audit():
     stale_env = {e for e, why in envs.items() if why}
 
     renders, sizes, report = {}, [], []
+    hd = []
     for e, why in envs.items():
         if why:
             report.append(f"env/{e}.exr: {why}")
     for g, stops in groups.items():
         e = env_for(g, tours)
+        if g == HD:
+            for s in stops:
+                for light in ("", "-day", "-night"):
+                    name = f"{s['id']}{light}"
+                    full = 4096 if light else 8192
+                    top = os.path.join(TOURS, g, f"{name}-{full}.webp")
+                    why = image_problem(top, full, full // 2, HD_SCENE)
+                    if why:
+                        hd.append(name)
+                        report.append(f"tours/{g}/{name}-{full}: {why}")
+                        continue
+                    for w in (4096, 2048):
+                        if w >= full:
+                            continue
+                        small = os.path.join(TOURS, g, f"{name}-{w}.webp")
+                        why = image_problem(small, w, w // 2, mtime(os.path.join(TOURS, g, f"{name}-{w * 2}.webp")))
+                        if why:
+                            sizes.append(small)
+                            report.append(f"tours/{g}/{name}-{w}: {why}")
+                for kind, w in (("depth", 1024), ("shape", 256)):
+                    if image_problem(os.path.join(TOURS, g, f"{s['id']}-{kind}.png"), w, w // 2, 0) == "missing":
+                        hd.append(f"{s['id']} {kind}")
+                        report.append(f"tours/{g}/{s['id']}-{kind}: missing")
+            continue
         for s in stops:
             big = os.path.join(TOURS, g, f"{s['id']}-4096.webp")
             why = "its window view is being re-rendered" if e in stale_env else None
@@ -110,11 +140,11 @@ def audit():
                 if why:
                     hero.add(shot)
                     report.append(f"cinematic/{orient}/{n}: {why}")
-    return stale_env, renders, sizes, hero, report
+    return stale_env, renders, sizes, hero, hd, report
 
 
 def main():
-    stale_env, renders, sizes, hero, report = audit()
+    stale_env, renders, sizes, hero, hd, report = audit()
     if "--plan" in sys.argv:
         for e in sorted(stale_env):
             print(f"ENV {e}")
@@ -123,6 +153,8 @@ def main():
         for g, ids in renders.items():
             # a group that needs every stop can share one Blender launch with the others
             print(f"RENDER {g} {'ALL' if len(ids) == len(every[g]['stops']) else ','.join(ids)}")
+        if hd:
+            print("PENTHOUSE")
         if sizes:
             print("SIZES")
         if hero:
@@ -132,7 +164,7 @@ def main():
         print("All renders complete and current.")
         return
     print("\n".join(report))
-    print(f"\n{sum(len(v) for v in renders.values())} panoramas to render, {len(sizes)} phone sizes, env: {sorted(stale_env) or '-'}, hero: {sorted(hero) or '-'}")
+    print(f"\n{sum(len(v) for v in renders.values())} panoramas to render, {len(hd)} for the penthouse (penthouse_renders.sh), {len(sizes)} phone sizes, env: {sorted(stale_env) or '-'}, hero: {sorted(hero) or '-'}")
     sys.exit(1)
 
 

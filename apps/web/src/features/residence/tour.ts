@@ -1,5 +1,6 @@
 import type { Unit, UnitType } from '@gsc/contracts';
 import { type RoomKind, planFor } from './floorplans';
+import tourLinks from './tour-links.json';
 
 /**
  * Immersive 360° tours: one panorama per stop, rendered in Blender (assets/models/source/tours.py) from the
@@ -22,6 +23,8 @@ export interface TourStop {
   at: [number, number];
   /** Direction the viewer faces on arrival, degrees (0 = towards the view, 90 = towards +x). */
   yaw?: number;
+  /** An extra viewpoint to walk through: on the map and the floor, but not in the list of rooms. */
+  via?: boolean;
 }
 
 /** Residence types with their own interiors. 4-bed and townhouse borrow the 3-bed tour (as they borrow its plan). */
@@ -77,12 +80,30 @@ export const RESIDENCE_TOURS: Record<TourType, TourStop[]> = {
     { id: 'balcony', label: 'balcony', at: [7.6, 11.9], yaw: 0 },
   ],
   penthouse: [
-    { id: 'living', label: 'livingDining', at: [9.4, 8.6], yaw: 0 },
-    { id: 'kitchen', label: 'kitchen', at: [11.4, 1.2], yaw: 20 },
-    { id: 'master', label: 'master', at: [3.3, 9.0], yaw: -70 },
-    { id: 'ensuite', label: 'ensuite', at: [1.7, 2.6], yaw: 180 },
-    { id: 'bedroom2', label: 'bedroom', n: 2, at: [16.6, 5.1], yaw: 80 },
+    { id: 'living', label: 'livingDining', at: [11.2, 9.3], yaw: -48 },
+    { id: 'foyer', label: 'foyer', at: [6.5, 2.5], yaw: 0 },
+    { id: 'dining', label: 'livingDining', at: [9.9, 5.2], yaw: -95, via: true },
+    { id: 'lounge', label: 'livingDining', at: [8.0, 13.6], yaw: -150, via: true },
+    { id: 'piano', label: 'livingDining', at: [10.9, 13.6], yaw: -120, via: true },
+    { id: 'stairs', label: 'livingDining', at: [11.5, 6.3], yaw: 110, via: true },
+    { id: 'kitchen', label: 'kitchen', at: [13.2, 3.0], yaw: -125 },
+    { id: 'kitchen-counter', label: 'kitchen', at: [11.4, 1.2], yaw: 0, via: true },
+    { id: 'master', label: 'master', at: [3.9, 8.2], yaw: -75 },
+    { id: 'master-entry', label: 'master', at: [2.0, 5.9], yaw: 20, via: true },
+    { id: 'master-window', label: 'master', at: [4.4, 13.4], yaw: -130, via: true },
+    { id: 'dressing', label: 'walkin', at: [4.2, 2.2], yaw: 180 },
+    { id: 'ensuite', label: 'ensuite', at: [1.7, 2.9], yaw: -150 },
+    { id: 'powder', label: 'powder', at: [8.4, 2.9], yaw: 150 },
+    { id: 'hall', label: 'corridor', at: [14.3, 8.0], yaw: 180 },
+    { id: 'hall-entry', label: 'corridor', at: [14.2, 4.05], yaw: 0, via: true },
+    { id: 'bedroom2', label: 'bedroom', n: 2, at: [16.2, 4.0], yaw: 30 },
+    { id: 'bath2', label: 'bath', n: 2, at: [14.75, 1.6], yaw: 120 },
+    { id: 'bedroom3', label: 'bedroom', n: 3, at: [16.2, 8.0], yaw: 50 },
+    { id: 'bath3', label: 'ensuite', n: 3, at: [18.4, 1.6], yaw: -140 },
+    { id: 'bedroom4', label: 'bedroom', n: 4, at: [14.9, 12.9], yaw: 135 },
+    { id: 'bath4', label: 'ensuite', n: 4, at: [18.85, 13.2], yaw: 160 },
     { id: 'terrace', label: 'terrace', at: [3.6, 16.3], yaw: 30 },
+    { id: 'terrace-pool', label: 'terrace', at: [13.7, 16.4], yaw: -60, via: true },
   ],
 };
 
@@ -147,9 +168,54 @@ export const AMENITY_TOURS: Record<AmenityKey, AmenityTour> = {
 
 export const TOUR_ROOT = '/tours';
 
-/** Panorama URLs: 2048 px on phones, 4096 px elsewhere. */
-export function panoUrl(group: string, stop: string, size: 2048 | 4096) {
+/** Panorama URLs: 2048 px on phones, 4096 px elsewhere (and 8192 px once you stand still, see HD_TOURS). */
+export function panoUrl(group: string, stop: string, size: 2048 | 4096 | 8192) {
   return `${TOUR_ROOT}/${group}/${stop}-${size}.webp`;
+}
+
+/**
+ * Tours rendered by penthouse.py: 8K panoramas, and a depth map per stop so you can walk through the rooms.
+ * tour-links.json (assets/images/tour_links.py) says where you can go from each stop: `walk` = in plain sight,
+ * `door` = through a doorway at that plan position.
+ */
+export interface TourLinks {
+  walk: Record<string, string[]>;
+  door: Record<string, Record<string, [number, number]>>;
+}
+export const HD_TOURS = tourLinks as unknown as Record<string, TourLinks | undefined>;
+
+export function depthUrl(group: string, stop: string): string | undefined {
+  return HD_TOURS[group] ? `${TOUR_ROOT}/${group}/${stop}-depth.png` : undefined;
+}
+
+/** The smoothed room shape the camera walks through. */
+export function shapeUrl(group: string, stop: string): string | undefined {
+  return HD_TOURS[group] ? `${TOUR_ROOT}/${group}/${stop}-shape.png` : undefined;
+}
+
+/** The 8K version of a 4K panorama of an HD tour (golden hour only; day and night stop at 4K), else null. */
+export function hiresUrl(url: string): string | null {
+  const group = url.split('/')[2] ?? '';
+  return HD_TOURS[group] && url.endsWith('-4096.webp') && !/-(day|night)-4096/.test(url) ? url.replace('-4096.webp', '-8192.webp') : null;
+}
+
+export interface TourExit {
+  stop: TourStop;
+  /** Where its marker goes: the stop itself, or the doorway that leads to it. */
+  at: [number, number];
+  /** In plain sight, so the camera can really walk there. */
+  walk: boolean;
+}
+
+/** Where you can go from a stop: everywhere in the simple tours, what you can see (or a door) in the HD ones. */
+export function tourExits(group: string, stops: TourStop[], from: string): TourExit[] {
+  const links = HD_TOURS[group];
+  return stops.flatMap((s): TourExit[] => {
+    if (s.id === from) return [];
+    if (!links || links.walk[from]?.includes(s.id)) return [{ stop: s, at: s.at, walk: !!links }];
+    const door = links.door[from]?.[s.id];
+    return door ? [{ stop: s, at: door, walk: false }] : [];
+  });
 }
 
 /**

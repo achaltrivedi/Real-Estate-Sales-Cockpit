@@ -26,9 +26,19 @@ POLYHAVEN = [
     # decor
     "throw_pillows_01", "ceramic_vase_01", "ceramic_vase_02", "ceramic_vase_03", "ceramic_vase_04",
     "potted_plant_01", "potted_plant_02", "pachira_aquatica_01", "calathea_orbifolia_01", "modern_ceiling_lamp_01",
+    # penthouse styling (penthouse.py)
+    "book_encyclopedia_set_01", "brass_vase_01", "brass_vase_03", "wooden_bowl_01", "food_pomegranate_01",
+    "food_lime_01", "food_pears_asian_01", "tea_set_01", "wine_bottles_01", "wooden_cutting_board", "wicker_basket_02",
+    "marble_bust_01", "horse_statue_01", "anthurium_botany_01", "fern_02", "potted_plant_04", "lambis_shell",
+    "modern_wooden_cabinet", "ceramic_pot", "chess_set",
 ]
-AMBIENTCG = ["Fabric061", "Leather037", "Marble016", "Rubber004"]
-KEEP = ("_Color.jpg", "_NormalGL.jpg", "_Roughness.jpg", "_AmbientOcclusion.jpg")
+AMBIENTCG = [
+    "Fabric061", "Leather037", "Marble016", "Rubber004",
+    # penthouse finishes (penthouse.py)
+    "Onyx015", "Onyx013", "Travertine009", "Marble012", "Marble014", "Marble006", "Wood060", "Wood049", "WoodFloor039",
+    "Fabric062", "Fabric036", "Carpet014",
+]
+KEEP = ("_Color.jpg", "_NormalGL.jpg", "_Roughness.jpg", "_AmbientOcclusion.jpg", "_Displacement.jpg")
 
 
 def get(url):

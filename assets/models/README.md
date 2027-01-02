@@ -88,6 +88,22 @@ the panorama convention). A full final run takes about 3 hours on an RTX 3050 (w
 per stop). Conventions: plan (x, y) in metres with y towards the view → Blender (x, −y); every panorama is centred
 on the view side; bearings are clockwise-from-above with +90° = plan +x (see `bearing()` in `tour.ts`).
 
+### The signature penthouse
+
+The penthouse has its own builder: `penthouse.py` (every room designed individually) on top of `penthouse_kit.py`
+(materials, joinery, furniture, sanitaryware, lights). It renders golden hour at 8192 x 4096, in overlapping bands
+(denoising all of 8K at once needs 12 GB), night and day at 4096 x 2048, and a depth map per stop (`<stop>-depth.png`), which the viewer uses to really move the
+camera from stop to stop. `tours.py` no longer renders the penthouse that ships.
+
+```bash
+pnpm --filter @gsc/web tours:export                    # after changing floorplans.ts or tour.ts
+bash assets/models/source/penthouse_renders.sh         # depth, golden hour, night, day, smaller sizes; resumable, plug the laptop in
+```
+
+`assets/images/tour_links.py` works out from the depth maps which stops can see each other (`tour-links.json`) and smooths them into `<stop>-shape.png`, the surface the viewer walks through. For a
+quick look at a change, render plain camera views: `penthouse.py -- --out <folder> --samples 32 --size 800x500
+--views "x,y,z,yaw,pitch,fov;..."` (plan metres; yaw 0 = towards the sea, 90 = towards plan +x).
+
 ## Contract with `packages/3d`
 
 - Every unit is its own mesh named `Unit.meshId` (`<building>_F<floor>_U<pos>`, e.g. `T1_F12_U02`).

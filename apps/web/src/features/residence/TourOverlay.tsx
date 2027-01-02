@@ -13,6 +13,7 @@ import { type ResolvedPlan, planFor } from './floorplans';
 import { useEscapeLayer, useScrollLock } from './layers';
 import {
   AMENITY_TOURS,
+  HD_TOURS,
   RESIDENCE_TOURS,
   TOUR_HOURS,
   TOUR_LIGHTS,
@@ -20,9 +21,13 @@ import {
   type TourRequest,
   type TourStop,
   bearing,
+  depthUrl,
+  hiresUrl,
   panoUrl,
   panoVariants,
+  shapeUrl,
   tourBlend,
+  tourExits,
 } from './tour';
 
 /** The tour's clock offers the moments it has renders for. */
@@ -119,6 +124,10 @@ export function TourOverlay({
   const [stopId, setStopId] = useState(r.stops[0]!.id);
   const stop = r.stops.find((s) => s.id === stopId) ?? r.stops[0]!;
   const [yaw, setYaw] = useState(stop.yaw ?? 0);
+  /** How we got here, when it was a real walk (a clear way between the two stops). */
+  const [step, setStep] = useState<[number, number] | null>(null);
+  /** Walking into another room: its composed view, which the camera turns to while arriving. */
+  const [settle, setSettle] = useState<number | undefined>(undefined);
   const [view, setView] = useState({ yaw: stop.yaw ?? 0, hfov: 90 });
   /** Residences only (amenities have one lighting): 18:00 is the golden-hour original. */
   const [hour, setHour] = useState<number>(() =>
@@ -156,17 +165,20 @@ export function TourOverlay({
       const to = r.stops.find((s) => s.id === id);
       if (!to || to.id === stop.id) return;
       setYaw(walk ? bearing(stop.at, to.at) : (to.yaw ?? bearing(stop.at, to.at)));
+      const exit = tourExits(r.group, r.stops, stop.id).find((e) => e.stop.id === id);
+      setStep(exit?.walk ? [to.at[0] - stop.at[0], to.at[1] - stop.at[1]] : null);
+      setSettle(walk && !sameRoom(to, stop) ? to.yaw : undefined);
       setStopId(to.id);
       setInteracted(true);
     },
-    [r.stops, stop],
+    [r.group, r.stops, stop],
   );
 
   const size = big ? 4096 : 2048;
   const src = panoUrl(r.group, stop.id, size);
-  const others = r.stops.filter((s) => s.id !== stop.id);
+  const exits = useMemo(() => tourExits(r.group, r.stops, stop.id), [r.group, r.stops, stop.id]);
   const hotspots = useMemo<PanoHotspot[]>(
-    () => others.map((s) => ({ id: s.id, bearing: bearing(stop.at, s.at), distance: Math.hypot(s.at[0] - stop.at[0], s.at[1] - stop.at[1]), label: label(s) })),
+    () => exits.map((e) => ({ id: e.stop.id, bearing: bearing(stop.at, e.at), distance: Math.hypot(e.at[0] - stop.at[0], e.at[1] - stop.at[1]), label: label(e.stop), quiet: sameRoom(e.stop, stop) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stop.id, r.group, label],
   );
@@ -174,7 +186,7 @@ export function TourOverlay({
   // Neighbouring stops in the lighting that dominates right now.
   const near = Math.round(blend);
   const preload = useMemo(
-    () => others.map((s) => (lit ? panoVariants(r.group, s.id, size)[near]! : panoUrl(r.group, s.id, size))),
+    () => exits.map(({ stop: s }) => (lit ? panoVariants(r.group, s.id, size)[near]! : panoUrl(r.group, s.id, size))),
     [stop.id, r.group, size, lit, near], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
@@ -186,19 +198,24 @@ export function TourOverlay({
       className={`fixed inset-0 z-[90] bg-night text-ivory transition-opacity duration-700 ease-luxe ${shown ? 'opacity-100' : 'opacity-0'}`}
     >
       {/* The panorama */}
-      <div className="absolute inset-0" onPointerDown={() => setInteracted(true)}>
+      <div className="absolute inset-0 isolate" onPointerDown={() => setInteracted(true)}>
         {webgl ? (
           <PanoViewer
             src={src}
             variants={variants}
             blend={blend}
             yaw={yaw}
+            settle={settle}
             hotspots={hotspots}
             onHotspot={(id) => go(id, true)}
             onView={(y, h) => setView({ yaw: y, hfov: h })}
             onReady={() => setReady(true)}
             onError={() => setFailed(true)}
             preload={preload}
+            depth={depthUrl(r.group, stop.id)}
+            shape={shapeUrl(r.group, stop.id)}
+            step={step}
+            hires={big ? hiresUrl : undefined}
             reducedMotion={reduced}
             className="absolute inset-0"
           />
@@ -250,7 +267,7 @@ export function TourOverlay({
         <p
           className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-pill bg-night/55 px-5 py-2.5 text-[11px] uppercase tracking-[0.2em] backdrop-blur-md transition-opacity duration-700 rtl:tracking-normal ${interacted ? 'opacity-0' : 'opacity-100'}`}
         >
-          ⟲ {t('tour.hint')}
+          ⟲ {t(HD_TOURS[r.group] ? 'tour.walkHint' : 'tour.hint')}
         </p>
       )}
 
@@ -265,14 +282,14 @@ export function TourOverlay({
               <MiniMap r={r} stop={stop} yaw={view.yaw} hfov={view.hfov} onPick={(id) => go(id, false)} label={label} open={mapOpen} onToggle={() => setMapOpen((o) => !o)} viewLabel={t('tour.view')} toggleLabel={t('floorPlan')} />
             </div>
             <ul className="pointer-events-auto flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t('tour.rooms')}>
-              {r.stops.map((s) => (
+              {r.stops.filter((s) => !s.via).map((s) => (
                 <li key={s.id} className="shrink-0">
                   <button
                     type="button"
                     onClick={() => go(s.id, false)}
-                    aria-current={s.id === stop.id || undefined}
+                    aria-current={sameRoom(s, stop) || undefined}
                     className={`whitespace-nowrap rounded-pill px-4 py-2 text-[11px] uppercase tracking-[0.16em] backdrop-blur-md transition rtl:tracking-normal ${
-                      s.id === stop.id ? 'bg-ivory text-night' : 'bg-night/55 text-ivory/85 hover:bg-night/80'
+                      sameRoom(s, stop) ? 'bg-ivory text-night' : 'bg-night/55 text-ivory/85 hover:bg-night/80'
                     }`}
                   >
                     {label(s)}
@@ -288,6 +305,9 @@ export function TourOverlay({
     document.body,
   );
 }
+
+/** Extra viewpoints (`via`) light up their room's chip. */
+const sameRoom = (a: TourStop, b: TourStop) => a.label === b.label && a.n === b.n;
 
 interface MiniMapProps {
   r: Resolved;
