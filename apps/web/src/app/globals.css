@@ -109,6 +109,27 @@ html[dir='rtl'] body { font-family: var(--font-arabic), var(--font-sans), system
 .pano-spot:focus-visible .pano-spot-label {
   box-shadow: 0 0 0 2px #c8a55a;
 }
+/* Another spot in the same room: a ring lying on the floor. */
+.pano-spot-quiet .pano-spot-ring {
+  width: 44px;
+  height: 18px;
+  background: rgba(247, 243, 236, 0.16);
+}
+.pano-spot-quiet .pano-spot-ring::after {
+  inset: 5px 16px;
+}
+.pano-spot-quiet .pano-spot-ring::before {
+  animation: none;
+  border-color: transparent;
+}
+.pano-spot-quiet .pano-spot-label {
+  opacity: 0;
+  transition: opacity 200ms;
+}
+.pano-spot-quiet:hover .pano-spot-label,
+.pano-spot-quiet:focus-visible .pano-spot-label {
+  opacity: 1;
+}
 @keyframes pano-pulse {
   0% {
     transform: scale(1);

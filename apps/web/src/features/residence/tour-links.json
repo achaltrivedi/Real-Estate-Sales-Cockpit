@@ -1,0 +1,146 @@
+{
+ "penthouse": {
+  "walk": {
+   "living": [
+    "foyer",
+    "dining",
+    "lounge",
+    "piano",
+    "stairs",
+    "kitchen"
+   ],
+   "foyer": [
+    "living",
+    "master",
+    "powder"
+   ],
+   "dining": [
+    "living",
+    "lounge",
+    "piano",
+    "stairs",
+    "kitchen",
+    "kitchen-counter",
+    "master-entry"
+   ],
+   "lounge": [
+    "living",
+    "dining",
+    "piano",
+    "stairs",
+    "terrace"
+   ],
+   "piano": [
+    "living",
+    "dining",
+    "lounge",
+    "stairs",
+    "terrace-pool"
+   ],
+   "stairs": [
+    "living",
+    "dining",
+    "lounge",
+    "piano",
+    "kitchen",
+    "hall-entry"
+   ],
+   "kitchen": [
+    "living",
+    "dining",
+    "stairs",
+    "kitchen-counter"
+   ],
+   "kitchen-counter": [
+    "dining",
+    "kitchen"
+   ],
+   "master": [
+    "foyer",
+    "master-entry",
+    "master-window",
+    "dressing"
+   ],
+   "master-entry": [
+    "dining",
+    "master",
+    "master-window",
+    "ensuite"
+   ],
+   "master-window": [
+    "master",
+    "master-entry",
+    "terrace"
+   ],
+   "dressing": [
+    "master"
+   ],
+   "ensuite": [
+    "master-entry"
+   ],
+   "powder": [
+    "foyer"
+   ],
+   "hall": [
+    "hall-entry",
+    "bedroom3",
+    "bedroom4"
+   ],
+   "hall-entry": [
+    "stairs",
+    "hall",
+    "bedroom2",
+    "bath2"
+   ],
+   "bedroom2": [
+    "hall-entry"
+   ],
+   "bath2": [
+    "hall-entry"
+   ],
+   "bedroom3": [
+    "hall"
+   ],
+   "bath3": [],
+   "bedroom4": [
+    "hall"
+   ],
+   "bath4": [],
+   "terrace": [
+    "lounge",
+    "master-window",
+    "terrace-pool"
+   ],
+   "terrace-pool": [
+    "piano",
+    "terrace"
+   ]
+  },
+  "door": {
+   "bedroom2": {
+    "bath3": [
+     18.0,
+     3.0
+    ]
+   },
+   "bath3": {
+    "bedroom2": [
+     18.0,
+     3.0
+    ]
+   },
+   "bedroom4": {
+    "bath4": [
+     17.8,
+     11.0
+    ]
+   },
+   "bath4": {
+    "bedroom4": [
+     17.8,
+     11.0
+    ]
+   }
+  }
+ }
+}

@@ -2624,10 +2624,10 @@
      {
       "room": "master",
       "kind": "desk",
-      "x": 3.8,
-      "y": 6.6,
-      "w": 1.2,
-      "h": 0.55
+      "x": 4.62,
+      "y": 6.1,
+      "w": 0.5,
+      "h": 1.2
      },
      {
       "room": "powder",
@@ -2694,10 +2694,10 @@
      {
       "room": "living",
       "kind": "stair",
-      "x": 11.4,
-      "y": 4,
-      "w": 2,
-      "h": 2
+      "x": 12.45,
+      "y": 6.2,
+      "w": 1.1,
+      "h": 4.4
      },
      {
       "room": "living",
@@ -2787,59 +2787,67 @@
      {
       "room": "bed2",
       "kind": "bed",
-      "x": 17.9,
-      "y": 4.3,
-      "w": 2,
-      "h": 1.6,
-      "side": "right"
+      "x": 16.7,
+      "y": 5.1,
+      "w": 1.8,
+      "h": 2,
+      "side": "bottom"
      },
      {
       "room": "bed2",
       "kind": "nightstand",
-      "x": 19.45,
-      "y": 3.8,
-      "w": 0.45,
+      "x": 16.15,
+      "y": 6.7,
+      "w": 0.5,
       "h": 0.42
      },
      {
       "room": "bed2",
       "kind": "nightstand",
-      "x": 19.45,
-      "y": 6,
-      "w": 0.45,
+      "x": 18.55,
+      "y": 6.7,
+      "w": 0.5,
       "h": 0.42
+     },
+     {
+      "room": "bed2",
+      "kind": "wardrobe",
+      "x": 15.95,
+      "y": 3.06,
+      "w": 1.55,
+      "h": 0.58
      },
      {
       "room": "bed2",
       "kind": "desk",
-      "x": 15.2,
-      "y": 6.4,
-      "w": 1.2,
-      "h": 0.55
+      "x": 15.08,
+      "y": 5,
+      "w": 0.5,
+      "h": 1.2
      },
      {
       "room": "bed3",
       "kind": "bed",
-      "x": 17.9,
-      "y": 7.9,
-      "w": 2,
-      "h": 1.6,
-      "side": "right"
+      "x": 17,
+      "y": 8.1,
+      "w": 1.6,
+      "h": 2,
+      "side": "bottom"
      },
      {
       "room": "bed3",
       "kind": "nightstand",
-      "x": 19.45,
-      "y": 7.4,
-      "w": 0.45,
+      "x": 16.45,
+      "y": 9.7,
+      "w": 0.5,
       "h": 0.42
      },
      {
       "room": "bed3",
       "kind": "nightstand",
-      "x": 19.45,
-      "y": 9.6,
-      "w": 0.45,
+      "x": 18.65,
+      "y": 9.7,
+      "w": 0.5,
       "h": 0.42
      },
      {
@@ -2887,11 +2895,11 @@
      {
       "room": "bath4",
       "kind": "vanity",
-      "x": 18,
-      "y": 13.9,
-      "w": 1.2,
-      "h": 0.55,
-      "side": "bottom"
+      "x": 19.37,
+      "y": 12.7,
+      "w": 0.5,
+      "h": 1.35,
+      "side": "right"
      },
      {
       "room": "outdoor",
@@ -2936,47 +2944,213 @@
      "id": "living",
      "label": "livingDining",
      "at": [
-      9.4,
-      8.6
+      11.2,
+      9.3
+     ],
+     "yaw": -48
+    },
+    {
+     "id": "foyer",
+     "label": "foyer",
+     "at": [
+      6.5,
+      2.5
      ],
      "yaw": 0
+    },
+    {
+     "id": "dining",
+     "label": "livingDining",
+     "at": [
+      9.9,
+      5.2
+     ],
+     "yaw": -95,
+     "via": true
+    },
+    {
+     "id": "lounge",
+     "label": "livingDining",
+     "at": [
+      8,
+      13.6
+     ],
+     "yaw": -150,
+     "via": true
+    },
+    {
+     "id": "piano",
+     "label": "livingDining",
+     "at": [
+      10.9,
+      13.6
+     ],
+     "yaw": -120,
+     "via": true
+    },
+    {
+     "id": "stairs",
+     "label": "livingDining",
+     "at": [
+      11.5,
+      6.3
+     ],
+     "yaw": 110,
+     "via": true
     },
     {
      "id": "kitchen",
      "label": "kitchen",
      "at": [
+      13.2,
+      3
+     ],
+     "yaw": -125
+    },
+    {
+     "id": "kitchen-counter",
+     "label": "kitchen",
+     "at": [
       11.4,
       1.2
      ],
-     "yaw": 20
+     "yaw": 0,
+     "via": true
     },
     {
      "id": "master",
      "label": "master",
      "at": [
-      3.3,
-      9
+      3.9,
+      8.2
      ],
-     "yaw": -70
+     "yaw": -75
+    },
+    {
+     "id": "master-entry",
+     "label": "master",
+     "at": [
+      2,
+      5.9
+     ],
+     "yaw": 20,
+     "via": true
+    },
+    {
+     "id": "master-window",
+     "label": "master",
+     "at": [
+      4.4,
+      13.4
+     ],
+     "yaw": -130,
+     "via": true
+    },
+    {
+     "id": "dressing",
+     "label": "walkin",
+     "at": [
+      4.2,
+      2.2
+     ],
+     "yaw": 180
     },
     {
      "id": "ensuite",
      "label": "ensuite",
      "at": [
       1.7,
-      2.6
+      2.9
+     ],
+     "yaw": -150
+    },
+    {
+     "id": "powder",
+     "label": "powder",
+     "at": [
+      8.4,
+      2.9
+     ],
+     "yaw": 150
+    },
+    {
+     "id": "hall",
+     "label": "corridor",
+     "at": [
+      14.3,
+      8
      ],
      "yaw": 180
+    },
+    {
+     "id": "hall-entry",
+     "label": "corridor",
+     "at": [
+      14.2,
+      4.05
+     ],
+     "yaw": 0,
+     "via": true
     },
     {
      "id": "bedroom2",
      "label": "bedroom",
      "n": 2,
      "at": [
-      16.6,
-      5.1
+      16.2,
+      4
      ],
-     "yaw": 80
+     "yaw": 30
+    },
+    {
+     "id": "bath2",
+     "label": "bath",
+     "n": 2,
+     "at": [
+      14.75,
+      1.6
+     ],
+     "yaw": 120
+    },
+    {
+     "id": "bedroom3",
+     "label": "bedroom",
+     "n": 3,
+     "at": [
+      16.2,
+      8
+     ],
+     "yaw": 50
+    },
+    {
+     "id": "bath3",
+     "label": "ensuite",
+     "n": 3,
+     "at": [
+      18.4,
+      1.6
+     ],
+     "yaw": -140
+    },
+    {
+     "id": "bedroom4",
+     "label": "bedroom",
+     "n": 4,
+     "at": [
+      14.9,
+      12.9
+     ],
+     "yaw": 135
+    },
+    {
+     "id": "bath4",
+     "label": "ensuite",
+     "n": 4,
+     "at": [
+      18.85,
+      13.2
+     ],
+     "yaw": 160
     },
     {
      "id": "terrace",
@@ -2986,6 +3160,16 @@
       16.3
      ],
      "yaw": 30
+    },
+    {
+     "id": "terrace-pool",
+     "label": "terrace",
+     "at": [
+      13.7,
+      16.4
+     ],
+     "yaw": -60,
+     "via": true
     }
    ],
    "viewpoint": {

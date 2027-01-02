@@ -319,6 +319,7 @@
       "open": "Take the 360° tour",
       "loading": "Preparing the view",
       "hint": "Drag to look around",
+      "walkHint": "Drag to look · click the floor to walk",
       "rooms": "Rooms",
       "view": "Sea side",
       "planGallery": "Floor plan & gallery",
